@@ -1,6 +1,6 @@
 {
   "name": "bookmark-start-page-extension",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "private": true,
   "description": "Chrome 新标签页 · 书签索引扩展",
   "type": "module",

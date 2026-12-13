@@ -44,12 +44,12 @@ export function faviconSources(rawUrl: string): string[] {
 
     if (typeof chrome !== "undefined" && chrome.runtime?.id && chrome.bookmarks) {
       const pageUrl = encodeURIComponent(rawUrl);
-      return [`${chrome.runtime.getURL("_favicon/")}?pageUrl=${pageUrl}&size=64`];
+      return [`${chrome.runtime.getURL("_favicon/")}?pageUrl=${pageUrl}&size=48`];
     }
 
     return [
       `https://favicon.im/${host}?larger=true`,
-      `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`,
+      `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`,
       `https://icons.duckduckgo.com/ip3/${host}.ico`,
       `${origin}/favicon.ico`,
     ];

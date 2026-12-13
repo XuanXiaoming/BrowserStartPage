@@ -93,7 +93,7 @@ export function CardIcon({ item }: { item: Bookmark }) {
           className="site-favicon"
           src={source}
           alt=""
-          loading="eager"
+          loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
           onLoad={(event) => {
