@@ -33,8 +33,8 @@ npm run package
 
 生成：
 
-- `release/bookmark-start-page-extension-v1.0.0.crx`
-- `release/bookmark-start-page-extension-v1.0.0.zip`
+- `release/bookmark-start-page-extension-v1.0.1.crx`
+- `release/bookmark-start-page-extension-v1.0.1.zip`
 
 `.keys/extension.pem` 是打包私钥，第一次打包自动生成；保留它才能保持同一个扩展 ID，不要提交到 Git、也不要删除。
 
@@ -56,8 +56,8 @@ npm run package
 - **置顶下拉**：默认 10 个置顶书签；最下面「添加网页」可新增自定义置顶，最多 5 个；未保存/取消不会加入。
 - **置顶/取消置顶**：卡片 hover 后的图钉按钮；置顶超过 10 个时提示替换。
 - **默认分类**：左侧「默认 …」下拉选择每次打开时进入的根书签目录（书签栏 / 其他书签 / 移动设备书签）；右侧 tab 只临时切换，不改变默认值。
-- **文件夹**：卡片显示 Chrome 文件夹和数量，点击打开弹层；弹层里的书签支持 hover 放大、编辑、置顶，和主页面一致。
-- **拖动排序**：主页面卡片可拖到另一张卡片前/后；占位动画和插入位置持久化到 Chrome。
+- **文件夹**：卡片显示 Chrome 文件夹和数量，点击打开弹层；弹层里的书签支持 hover 放大、编辑、置顶、拖动排序，也可以拖到垃圾桶删除。
+- **拖动排序**：主页面和文件夹弹层内都可以把卡片拖到另一张卡片前/后；占位动画和插入位置持久化到 Chrome。
 - **删除**：拖动卡片到右下角 180×180 垃圾桶，确认后调用 `chrome.bookmarks.remove`，并同步 Chrome。
 - **编辑**：hover 后点铅笔，改名称/网址；保存调用 `chrome.bookmarks.update`，失败会回滚。
 - **搜索**：Google / Bing / 百度 / DuckDuckGo，默认 Google；`/` 聚焦搜索框。
@@ -101,7 +101,6 @@ npm run package
 
 ## 已知限制
 
-- 文件夹弹层内的书签目前支持 hover/编辑/置顶，但未开启拖动排序；主页面支持拖动排序和拖到垃圾桶。
 - 删除是不可撤销操作；确认前请检查名称和 URL。
 - 扩展使用 `chrome_url_overrides.newtab`，只替换新标签页，不修改 Chrome 默认搜索设置。
 
@@ -119,6 +118,7 @@ npm run package
 - Chrome 文件夹层级显示、打开弹层
 - 编辑名称/URL 写回 Chrome
 - 拖动排序写回 Chrome
+- 文件夹弹层内拖动排序写回 Chrome
 - 拖到垃圾桶并确认删除
 - 两个下拉菜单光晕、明暗主题、5 列布局、放大 1.2 倍
 

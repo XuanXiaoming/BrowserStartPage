@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   MAX_CUSTOM_PINS,
   MAX_PINNED,
@@ -431,44 +432,47 @@ export function StartPage() {
           setDeleteTarget(dragItem);
         }}
       />
-      {deleteTarget ? (
-        <div
-          className="modal-layer"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !deleting) {
-              setDeleteTarget(null);
-              setDeleteError("");
-            }
-          }}
-        >
-          <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="deleteTitle">
-            <div className="modal-kicker">同步删除</div>
-            <h2 id="deleteTitle">从 Chrome 书签中删除？</h2>
-            <p className="modal-name">{deleteTarget.name}</p>
-            <p className="modal-url">{deleteTarget.url}</p>
-            <p className="modal-note">
-              确认后会从 Chrome 书签中删除这一条，并立即同步到已登录 Chrome 的设备。
-            </p>
-            {deleteError ? <p className="modal-error">{deleteError}</p> : null}
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="modal-cancel"
-                disabled={deleting}
-                onClick={() => {
+      {deleteTarget && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="modal-layer"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !deleting) {
                   setDeleteTarget(null);
                   setDeleteError("");
-                }}
-              >
-                取消
-              </button>
-              <button type="button" className="modal-danger" disabled={deleting} onClick={confirmDelete}>
-                {deleting ? "正在删除…" : "确认删除"}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+                }
+              }}
+            >
+              <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="deleteTitle">
+                <div className="modal-kicker">同步删除</div>
+                <h2 id="deleteTitle">从 Chrome 书签中删除？</h2>
+                <p className="modal-name">{deleteTarget.name}</p>
+                <p className="modal-url">{deleteTarget.url}</p>
+                <p className="modal-note">
+                  确认后会从 Chrome 书签中删除这一条，并立即同步到已登录 Chrome 的设备。
+                </p>
+                {deleteError ? <p className="modal-error">{deleteError}</p> : null}
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="modal-cancel"
+                    disabled={deleting}
+                    onClick={() => {
+                      setDeleteTarget(null);
+                      setDeleteError("");
+                    }}
+                  >
+                    取消
+                  </button>
+                  <button type="button" className="modal-danger" disabled={deleting} onClick={confirmDelete}>
+                    {deleting ? "正在删除…" : "确认删除"}
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
       <Toast text={toastText} visible={toastVisible} />
     </>
   );

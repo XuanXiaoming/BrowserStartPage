@@ -56,8 +56,13 @@ export function BookmarkSection({
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; side: DropSide } | null>(null);
+  const [folderDragId, setFolderDragId] = useState<string | null>(null);
+  const [folderDropTarget, setFolderDropTarget] = useState<{ id: string; side: DropSide } | null>(null);
   const flipRects = useRef<Map<string, DOMRect> | null>(null);
   const flipAnimations = useRef<Animation[]>([]);
+  const folderFlipRects = useRef<Map<string, DOMRect> | null>(null);
+  const folderFlipAnimations = useRef<Animation[]>([]);
+  const folderDragRef = useRef<string | null>(null);
 
   // Tab 只列 Chrome 的三个根，不再把根下面的文件夹拆成 tab。
   const options: CategoryOption[] = groups.map((group) => ({
@@ -122,8 +127,20 @@ export function BookmarkSection({
   }, [folders, openFolderId]);
 
   useEffect(() => {
+    folderFlipRects.current = null;
+    folderFlipAnimations.current.forEach((animation) => animation.cancel());
+    folderFlipAnimations.current = [];
+    if (!openFolderId) {
+      folderDragRef.current = null;
+      setFolderDragId(null);
+      setFolderDropTarget(null);
+    }
+  }, [openFolderId]);
+
+  useEffect(() => {
     return () => {
       flipAnimations.current.forEach((animation) => animation.cancel());
+      folderFlipAnimations.current.forEach((animation) => animation.cancel());
     };
   }, []);
 
@@ -135,6 +152,8 @@ export function BookmarkSection({
 
     flipAnimations.current.forEach((animation) => animation.cancel());
     flipAnimations.current = [];
+
+    if (folderDragId) return;
 
     const cards = document.querySelectorAll<HTMLElement>("#grid .card");
     cards.forEach((element, index) => {
@@ -161,7 +180,43 @@ export function BookmarkSection({
       );
       flipAnimations.current.push(animation);
     });
-  }, [bookmarks, dragId]);
+  }, [bookmarks, dragId, folderDragId]);
+
+  // 文件夹弹层内的重排也要有同样的弹跳，但只测量弹层自己的卡片。
+  useLayoutEffect(() => {
+    const previous = folderFlipRects.current;
+    if (!previous) return;
+    folderFlipRects.current = null;
+
+    folderFlipAnimations.current.forEach((animation) => animation.cancel());
+    folderFlipAnimations.current = [];
+
+    const cards = document.querySelectorAll<HTMLElement>(".folder-panel-grid .card");
+    cards.forEach((element, index) => {
+      const id = element.dataset.id;
+      if (!id || id === folderDragId) return;
+      const before = previous.get(id);
+      if (!before) return;
+      const after = element.getBoundingClientRect();
+      const dx = before.left - after.left;
+      const dy = before.top - after.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+
+      const animation = element.animate(
+        [
+          { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+          { transform: "translate3d(0, 0, 0)" },
+        ],
+        {
+          duration: 430,
+          delay: Math.min(index, 8) * 12,
+          easing: "cubic-bezier(.34, 1.56, .64, 1)",
+          fill: "backwards",
+        },
+      );
+      folderFlipAnimations.current.push(animation);
+    });
+  }, [folderBookmarks, folderDragId]);
 
   const selectCategory = (id: string) => {
     setOpenFolderId(null);
@@ -199,6 +254,33 @@ export function BookmarkSection({
   const handleDragEnd = () => {
     setDragId(null);
     setDropTarget(null);
+    onDragStateChange(null);
+  };
+
+  const handleFolderDragStart = (id: string) => {
+    folderDragRef.current = id;
+    setFolderDragId(id);
+    setFolderDropTarget(null);
+    onDragStateChange(bookmarks.find((item) => item.id === id) ?? null);
+  };
+
+  const handleFolderDragOver = (id: string, before: boolean) => {
+    const dragIdNow = folderDragRef.current;
+    if (!dragIdNow || dragIdNow === id) return;
+    setFolderDropTarget({ id, side: before ? "before" : "after" });
+
+    const positions = new Map<string, DOMRect>();
+    document.querySelectorAll<HTMLElement>(".folder-panel-grid .card").forEach((element) => {
+      if (element.dataset.id) positions.set(element.dataset.id, element.getBoundingClientRect());
+    });
+    folderFlipRects.current = positions;
+    onMove(dragIdNow, id, before);
+  };
+
+  const handleFolderDragEnd = () => {
+    folderDragRef.current = null;
+    setFolderDragId(null);
+    setFolderDropTarget(null);
     onDragStateChange(null);
   };
 
@@ -348,7 +430,10 @@ export function BookmarkSection({
                   </span>
                   <span className="folder-panel-path">{openFolder.path}</span>
                 </div>
-                <div className="folder-panel-grid">
+                <div
+                  className="folder-panel-grid"
+                  data-dragging={folderDragId ? "true" : undefined}
+                >
                   {childFolders.map((folder) => (
                     <FolderCard key={folder.id} folder={folder} onOpen={setOpenFolderId} compact />
                   ))}
@@ -360,7 +445,11 @@ export function BookmarkSection({
                       isPinned={pinned.has(item.id)}
                       onTogglePin={onTogglePin}
                       onSave={onSave}
-                      draggable={false}
+                      onDragStart={handleFolderDragStart}
+                      onDragOver={handleFolderDragOver}
+                      onDragEnd={handleFolderDragEnd}
+                      isDragging={folderDragId === item.id}
+                      dropSide={folderDropTarget?.id === item.id ? folderDropTarget.side : null}
                       variant="folder"
                     />
                   ))}
