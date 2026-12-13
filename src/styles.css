@@ -1427,7 +1427,11 @@
       border: 1px solid var(--line-2, var(--line));
       border-radius: 20px;
       background: var(--surface);
-      box-shadow: 0 2px 5px var(--shadow-color), 0 40px 90px -30px var(--lift-color);
+      box-shadow:
+        0 2px 5px var(--shadow-color),
+        0 40px 90px -30px var(--lift-color),
+        0 22px 54px -28px color-mix(in srgb, var(--accent) 42%, transparent),
+        0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
       overscroll-behavior: contain;
       scrollbar-width: none;
       animation: folder-panel-in 0.3s var(--ease-spring) both;
