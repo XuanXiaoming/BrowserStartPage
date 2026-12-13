@@ -23,19 +23,42 @@ interface BookmarkCardProps {
   isArriving?: boolean;
 }
 
+// Chrome 在卡片换位/文件夹操作时会重挂图标 DOM；把已经解码的图标缓存成
+// data URL，重挂时直接命中，避免短暂退回字母占位。
+const iconCache = new Map<string, string>();
+
+function rememberIcon(url: string, image: HTMLImageElement) {
+  try {
+    if (!image.naturalWidth || !image.naturalHeight) return;
+    const size = 64;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.drawImage(image, 0, 0, size, size);
+    const data = canvas.toDataURL("image/png");
+    if (data && data.length < 200_000) iconCache.set(url, data);
+  } catch {
+    // 第三方图标可能跨域污染 canvas；缓存失败时继续用原 <img>。
+  }
+}
+
 export function CardIcon({ item }: { item: Bookmark }) {
   const sources = faviconSources(item.url);
   const [sourceIndex, setSourceIndex] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [weakIndex, setWeakIndex] = useState<number | null>(null);
   const [acceptWeak, setAcceptWeak] = useState(false);
-  const source = sources[sourceIndex] ?? "";
+  const [cachedSrc, setCachedSrc] = useState<string | null>(() => iconCache.get(item.url) ?? null);
+  const source = cachedSrc ?? sources[sourceIndex] ?? "";
 
   useEffect(() => {
     setSourceIndex(0);
     setLoaded(false);
     setWeakIndex(null);
     setAcceptWeak(false);
+    setCachedSrc(iconCache.get(item.url) ?? null);
   }, [item.url]);
 
   // 第三方 favicon 偶尔会挂起且不触发 onError；每个源最多等 1.5s。
@@ -71,6 +94,7 @@ export function CardIcon({ item }: { item: Bookmark }) {
           referrerPolicy="no-referrer"
           onLoad={(event) => {
             const image = event.currentTarget;
+            if (!cachedSrc) rememberIcon(item.url, image);
             // 优先 32px 以上；先记住 16px 真实图标，若后面没有更好的再回退使用。
             if (image.naturalWidth >= 32 || acceptWeak || sourceIndex >= sources.length - 1) {
               setLoaded(true);
@@ -81,6 +105,14 @@ export function CardIcon({ item }: { item: Bookmark }) {
             }
           }}
           onError={() => {
+            if (cachedSrc) {
+              // 缓存数据失效时丢弃，回到正常的源链。
+              iconCache.delete(item.url);
+              setCachedSrc(null);
+              setSourceIndex(0);
+              setLoaded(false);
+              return;
+            }
             setLoaded(false);
             if (sourceIndex >= sources.length - 1) {
               if (weakIndex !== null) {

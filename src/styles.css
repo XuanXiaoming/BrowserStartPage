@@ -1477,7 +1477,6 @@
       margin: -36px -44px 0;
       padding: 32px 44px 24px;
       background: var(--surface);
-      border-bottom: 1px solid var(--line);
     }
     .folder-back,
     .folder-close {
@@ -1794,6 +1793,10 @@
       cursor: grab;
     }
     .card[draggable="true"]:active {
+      cursor: grab;
+    }
+    body.is-dragging .card[draggable="true"],
+    body.is-dragging .folder-card[draggable="true"] {
       cursor: grabbing;
     }
     .card.is-dragging {
@@ -1820,7 +1823,9 @@
 
     /* 拖拽期间不触发目标卡片的悬停放大；拖动源仍保留 is-dragging 的淡出。 */
     .grid[data-dragging="true"] .card:not(.is-dragging):hover,
-    .grid[data-dragging="true"] .card:not(.is-dragging):focus-within {
+    .grid[data-dragging="true"] .card:not(.is-dragging):focus-within,
+    .grid[data-settling="true"] .card:hover,
+    .grid[data-settling="true"] .card:focus-within {
       z-index: 0;
       width: 100%;
       transform: none;
@@ -1851,7 +1856,9 @@
 
     /* 文件夹弹层拖动时同样冻结其他卡片的悬浮放大，避免遮挡落点。 */
     .folder-panel-grid[data-dragging="true"] .card:not(.is-dragging):hover,
-    .folder-panel-grid[data-dragging="true"] .card:not(.is-dragging):focus-within {
+    .folder-panel-grid[data-dragging="true"] .card:not(.is-dragging):focus-within,
+    .folder-panel-grid[data-settling="true"] .card:hover,
+    .folder-panel-grid[data-settling="true"] .card:focus-within {
       z-index: 0;
       width: 100%;
       margin-left: 0;

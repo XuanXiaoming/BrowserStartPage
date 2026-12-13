@@ -79,7 +79,9 @@ export function BookmarkSection({
   const titleDoneRef = useRef(false);
   const [mergingIds, setMergingIds] = useState<string[]>([]);
   const [arrivingId, setArrivingId] = useState<string | null>(null);
+  const [settling, setSettling] = useState(false);
   const mergingRef = useRef(false);
+  const settleTimer = useRef<number | null>(null);
   const panelExitTimer = useRef<number | null>(null);
   const hoverTimer = useRef<number | null>(null);
   const hoverTarget = useRef<string | null>(null);
@@ -88,6 +90,36 @@ export function BookmarkSection({
   const folderFlipRects = useRef<Map<string, DOMRect> | null>(null);
   const folderFlipAnimations = useRef<Animation[]>([]);
   const folderDragRef = useRef<string | null>(null);
+
+  // 拖动完成时鼠标可能仍按着；短暂屏蔽悬停放大，并清掉 grabbing 光标，
+  // 避免操作已经结束、界面却还像在拖动。
+  const beginSettle = () => {
+    setSettling(true);
+    if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+    const stop = () => {
+      if (settleTimer.current !== null) {
+        window.clearTimeout(settleTimer.current);
+        settleTimer.current = null;
+      }
+      window.removeEventListener("mouseup", stop, true);
+      window.removeEventListener("pointerup", stop, true);
+      window.removeEventListener("dragend", stop, true);
+      setSettling(false);
+    };
+    window.addEventListener("mouseup", stop, true);
+    window.addEventListener("pointerup", stop, true);
+    window.addEventListener("dragend", stop, true);
+    settleTimer.current = window.setTimeout(stop, 300);
+  };
+
+  const setDraggingCursor = (active: boolean) => {
+    document.body.classList.toggle("is-dragging", active);
+  };
+
+  useEffect(() => () => {
+    document.body.classList.remove("is-dragging");
+    if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+  }, []);
 
   // Tab 只列 Chrome 的三个根，不再把根下面的文件夹拆成 tab。
   const options: CategoryOption[] = groups.map((group) => ({
@@ -312,12 +344,15 @@ export function BookmarkSection({
         setMergingIds([]);
         mergingRef.current = false;
         onDragStateChange(null);
+        setDraggingCursor(false);
+        beginSettle();
       }, 280);
     }, 1500);
   };
 
   const handleDragStart = (id: string) => {
     clearHoverFolder();
+    setDraggingCursor(true);
     setDragId(id);
     setDropTarget(null);
     onDragStateChange(bookmarks.find((item) => item.id === id) ?? null);
@@ -346,10 +381,12 @@ export function BookmarkSection({
     setDragId(null);
     setDropTarget(null);
     onDragStateChange(null);
+    setDraggingCursor(false);
   };
 
   const handleFolderDragStart = (id: string) => {
     clearHoverFolder();
+    setDraggingCursor(true);
     folderDragRef.current = id;
     setFolderDragId(id);
     setFolderDropTarget(null);
@@ -377,6 +414,7 @@ export function BookmarkSection({
     setFolderDragId(null);
     setFolderDropTarget(null);
     onDragStateChange(null);
+    setDraggingCursor(false);
   };
 
   const clearPanelExitTimer = () => {
@@ -403,6 +441,8 @@ export function BookmarkSection({
       setFolderDragId(null);
       setFolderDropTarget(null);
       onDragStateChange(null);
+      setDraggingCursor(false);
+      beginSettle();
       setArrivingId(item.id);
       onMoveOutOfFolder(item, folder);
       window.setTimeout(() => setArrivingId(null), 1200);
@@ -422,10 +462,13 @@ export function BookmarkSection({
     setFolderHoverId(null);
     onMoveToFolder(sourceId, folder.id);
     onDragStateChange(null);
+    setDraggingCursor(false);
+    beginSettle();
   };
 
   const handleFolderCardDragStart = (folder: BookmarksFolder) => {
     clearHoverFolder();
+    setDraggingCursor(true);
     setFolderCardDragId(folder.id);
     onFolderDragStateChange(folder);
   };
@@ -433,6 +476,7 @@ export function BookmarkSection({
   const handleFolderCardDragEnd = () => {
     setFolderCardDragId(null);
     setFolderHoverId(null);
+    setDraggingCursor(false);
     // Chrome may dispatch dragend before drop when the source is a button.
     // Keep the trash mounted for one task so the drop can request deletion.
     window.setTimeout(() => onFolderDragStateChange(null), 0);
@@ -542,6 +586,7 @@ export function BookmarkSection({
             aria-label={`${current.name}的下一级书签和文件夹`}
             aria-busy={loading ? "true" : "false"}
             data-dragging={dragId || folderCardDragId ? "true" : undefined}
+            data-settling={settling ? "true" : undefined}
             hidden={visibleCount === 0}
             style={{ paddingTop: 20, paddingBottom: 26 }}
           >
@@ -566,7 +611,7 @@ export function BookmarkSection({
             ))}
             {directBookmarks.map((item, index) => (
               <BookmarkCard
-                key={`${current.id}:${item.id}`}
+                key={item.id}
                 item={item}
                 index={rootFolders.length + index}
                 isPinned={pinned.has(item.id)}
@@ -670,6 +715,7 @@ export function BookmarkSection({
                 <div
                   className="folder-panel-grid"
                   data-dragging={folderDragId || folderCardDragId ? "true" : undefined}
+                  data-settling={settling ? "true" : undefined}
                 >
                   {childFolders.map((folder) => (
                     <FolderCard
