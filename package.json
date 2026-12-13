@@ -1,0 +1,26 @@
+{
+  "name": "bookmark-start-page-extension",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome 新标签页 · 书签索引扩展",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run build && node scripts/package-crx.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "typescript": "5.9.3",
+    "vite": "^7.2.2"
+  }
+}

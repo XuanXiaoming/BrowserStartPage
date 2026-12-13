@@ -1,0 +1,10 @@
+node_modules/
+dist/
+release/
+.keys/
+preview/
+*.pem
+*.crx
+*.zip
+.extension-test-profile/
+.DS_Store

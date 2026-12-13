@@ -1,0 +1,337 @@
+"use client";
+
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import type { Bookmark } from "@/lib/bookmarks";
+import { normalizeUrl, linkLabel, classNames, faviconSources } from "@/lib/utils";
+import { CheckIcon, EditIcon, PinIcon, XIcon } from "./icons";
+
+interface BookmarkCardProps {
+  item: Bookmark;
+  index: number;
+  isPinned: boolean;
+  onTogglePin: (id: string) => void;
+  onSave: (id: string, name: string, url: string) => boolean;
+  onDragStart?: (id: string) => void;
+  onDragOver?: (id: string, before: boolean) => void;
+  onDragEnd?: () => void;
+  isDragging?: boolean;
+  dropSide?: "before" | "after" | null;
+  draggable?: boolean;
+  variant?: "grid" | "folder";
+}
+
+export function CardIcon({ item }: { item: Bookmark }) {
+  const sources = faviconSources(item.url);
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [weakIndex, setWeakIndex] = useState<number | null>(null);
+  const [acceptWeak, setAcceptWeak] = useState(false);
+  const source = sources[sourceIndex] ?? "";
+
+  useEffect(() => {
+    setSourceIndex(0);
+    setLoaded(false);
+    setWeakIndex(null);
+    setAcceptWeak(false);
+  }, [item.url]);
+
+  // 第三方 favicon 偶尔会挂起且不触发 onError；每个源最多等 1.5s。
+  useEffect(() => {
+    if (!source || loaded) return;
+    const timer = window.setTimeout(() => {
+      if (sourceIndex >= sources.length - 1) {
+        if (weakIndex !== null) {
+          setAcceptWeak(true);
+          setSourceIndex(weakIndex);
+          setLoaded(true);
+        } else {
+          setSourceIndex(sources.length);
+        }
+      } else {
+        setSourceIndex((index) => index + 1);
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [source, sourceIndex, loaded, weakIndex, sources.length]);
+
+  return (
+    <span className={classNames("mono", loaded && "has-favicon")} aria-hidden="true">
+      <span className="mono-mark">{item.mark}</span>
+      {source ? (
+        <img
+          key={source}
+          className="site-favicon"
+          src={source}
+          alt=""
+          loading="eager"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={(event) => {
+            const image = event.currentTarget;
+            // 优先 32px 以上；先记住 16px 真实图标，若后面没有更好的再回退使用。
+            if (image.naturalWidth >= 32 || acceptWeak || sourceIndex >= sources.length - 1) {
+              setLoaded(true);
+            } else {
+              if (weakIndex === null) setWeakIndex(sourceIndex);
+              setLoaded(false);
+              setSourceIndex((index) => index + 1);
+            }
+          }}
+          onError={() => {
+            setLoaded(false);
+            if (sourceIndex >= sources.length - 1) {
+              if (weakIndex !== null) {
+                setAcceptWeak(true);
+                setSourceIndex(weakIndex);
+                setLoaded(true);
+              } else {
+                setSourceIndex(sources.length);
+              }
+            } else {
+              setSourceIndex((index) => index + 1);
+            }
+          }}
+        />
+      ) : null}
+    </span>
+  );
+}
+
+export function BookmarkCard({
+  item,
+  index,
+  isPinned,
+  onTogglePin,
+  onSave,
+  onDragStart,
+  onDragOver,
+  onDragEnd,
+  isDragging = false,
+  dropSide = null,
+  draggable = true,
+  variant = "grid",
+}: BookmarkCardProps) {
+  const [editing, setEditing] = useState(false);
+  const [entering, setEntering] = useState(true);
+  const [name, setName] = useState(item.name);
+  const [url, setUrl] = useState(item.url);
+  const [nameInvalid, setNameInvalid] = useState(false);
+  const [urlInvalid, setUrlInvalid] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const didDragRef = useRef(false);
+  const dragBlockedRef = useRef(false);
+
+  const delay = Math.min(index, 18) * 26;
+
+  useEffect(() => {
+    if (!editing) return;
+    const input = nameRef.current;
+    input?.focus();
+    input?.select();
+  }, [editing]);
+
+  const startEdit = () => {
+    setName(item.name);
+    setUrl(item.url);
+    setNameInvalid(false);
+    setUrlInvalid(false);
+    setEntering(false);
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    const hadFocus = Boolean(cardRef.current?.contains(document.activeElement));
+    setEditing(false);
+    setNameInvalid(false);
+    setUrlInvalid(false);
+    if (hadFocus) {
+      window.requestAnimationFrame(() => linkRef.current?.focus());
+    }
+  };
+
+  const saveEdit = () => {
+    const nextName = name.trim();
+    const nextUrl = normalizeUrl(url);
+    setNameInvalid(!nextName);
+    setUrlInvalid(!nextUrl);
+    if (!nextName) {
+      nameRef.current?.focus();
+      return;
+    }
+    if (!nextUrl) {
+      cardRef.current?.querySelector<HTMLInputElement>(".edit-url")?.focus();
+      return;
+    }
+    if (onSave(item.id, nextName, nextUrl)) {
+      setEditing(false);
+      window.requestAnimationFrame(() => linkRef.current?.focus());
+    }
+  };
+
+  const onCardClick = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("a, button, input")) return;
+    if (editing || didDragRef.current) return;
+    window.open(item.url, "_blank", "noopener,noreferrer");
+  };
+
+  const handleDragStart = (event: DragEvent<HTMLDivElement>) => {
+    if (!draggable || !onDragStart || editing || dragBlockedRef.current) {
+      event.preventDefault();
+      return;
+    }
+    didDragRef.current = true;
+    setEntering(false);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", item.id);
+    onDragStart(item.id);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!onDragOver || editing) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const rect = event.currentTarget.getBoundingClientRect();
+    const before = event.clientX < rect.left + rect.width / 2;
+    onDragOver(item.id, before);
+  };
+
+  const handleDragEnd = () => {
+    onDragEnd?.();
+    window.setTimeout(() => {
+      didDragRef.current = false;
+    }, 80);
+  };
+
+  const onCardKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!editing) return;
+    if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") {
+      event.preventDefault();
+      saveEdit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      cancelEdit();
+    }
+  };
+
+  return (
+    <div
+      className={classNames(
+        "card",
+        variant === "folder" && "is-folder-card",
+        entering && "enter",
+        editing && "is-editing",
+        isDragging && "is-dragging",
+        dropSide === "before" && "drop-before",
+        dropSide === "after" && "drop-after",
+      )}
+      data-id={item.id}
+      data-dragging={isDragging ? "true" : undefined}
+      style={{ "--d": `${delay}ms`, "--h": item.hue } as CSSProperties}
+      ref={cardRef}
+      draggable={draggable && !editing}
+      onClick={onCardClick}
+      onKeyDown={onCardKeyDown}
+      onMouseDownCapture={(event) => {
+        const target = event.target as HTMLElement;
+        dragBlockedRef.current = Boolean(target.closest("button, input"));
+      }}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDrop={(event) => {
+        event.preventDefault();
+        onDragEnd?.();
+      }}
+      onDragEnd={handleDragEnd}
+      onAnimationEnd={(event) => {
+        if (event.animationName !== "card-in") return;
+        setEntering(false);
+      }}
+    >
+      <div className="card-main">
+        <CardIcon item={item} />
+        <a
+          className="card-link"
+          href={item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`${item.name} · ${linkLabel(item.url)}`}
+          ref={linkRef}
+          draggable={false}
+        >
+          <span className="card-text">
+            <span className="card-name od-truncate">{item.name}</span>
+            <span className="card-host od-truncate">{linkLabel(item.url)}</span>
+          </span>
+        </a>
+
+        <div className="card-edit">
+          <div className="card-fields">
+            <input
+              className={classNames("edit-name", nameInvalid && "is-invalid")}
+              type="text"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                setNameInvalid(false);
+              }}
+              aria-label="网页名称"
+              autoComplete="off"
+              spellCheck={false}
+              ref={nameRef}
+            />
+            <input
+              className={classNames("edit-url", urlInvalid && "is-invalid")}
+              type="text"
+              value={url}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                setUrlInvalid(false);
+              }}
+              aria-label="网页链接"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="card-actions">
+        <button
+          type="button"
+          className="edit-btn"
+          data-id={item.id}
+          aria-label={editing ? "保存修改" : `编辑 ${item.name}`}
+          title={editing ? "保存" : "编辑"}
+          onClick={(event) => {
+            event.preventDefault();
+            if (editing) saveEdit();
+            else startEdit();
+          }}
+        >
+          <EditIcon />
+          <CheckIcon />
+        </button>
+
+        <button
+          type="button"
+          className="pin-btn"
+          data-id={item.id}
+          aria-pressed={editing ? undefined : isPinned}
+          aria-label={editing ? "取消编辑" : `${isPinned ? "取消置顶 " : "置顶 "}${item.name}`}
+          title={editing ? "取消" : isPinned ? "取消置顶" : "置顶"}
+          onClick={(event) => {
+            event.preventDefault();
+            if (editing) cancelEdit();
+            else onTogglePin(item.id);
+          }}
+        >
+          <PinIcon className="ico-pin" size={14} />
+          <XIcon className="ico-x" />
+        </button>
+      </div>
+    </div>
+  );
+}
