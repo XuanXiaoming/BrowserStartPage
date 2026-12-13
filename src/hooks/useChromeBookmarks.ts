@@ -6,7 +6,6 @@ interface BookmarksState {
   snapshot: BookmarksSnapshot | null;
   error: string;
   loading: boolean;
-  connected: boolean;
   retry: () => void;
 }
 
@@ -18,7 +17,6 @@ export function useChromeBookmarks(): BookmarksState {
   const [snapshot, setSnapshot] = useState<BookmarksSnapshot | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [connected, setConnected] = useState(false);
   const [nonce, setNonce] = useState(0);
   const generation = useRef(0);
   const debounceTimer = useRef<number | null>(null);
@@ -30,11 +28,9 @@ export function useChromeBookmarks(): BookmarksState {
       if (current !== generation.current) return;
       setSnapshot(data);
       setError("");
-      setConnected(true);
     } catch (cause) {
       if (current !== generation.current) return;
       setError(cause instanceof Error ? cause.message : "无法读取 Chrome 书签");
-      setConnected(false);
     } finally {
       if (current === generation.current) setLoading(false);
     }
@@ -79,5 +75,5 @@ export function useChromeBookmarks(): BookmarksState {
 
   const retry = useCallback(() => setNonce((value) => value + 1), []);
 
-  return { snapshot, error, loading, connected, retry };
+  return { snapshot, error, loading, retry };
 }

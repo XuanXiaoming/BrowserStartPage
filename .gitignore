@@ -11,5 +11,7 @@ preview-*.png
 *.log
 .extension-test-profile/
 .extension-*/
+.glow-profile/
+.mem-profile/
 .tmp-*/
 .DS_Store
