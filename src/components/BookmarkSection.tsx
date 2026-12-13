@@ -26,7 +26,7 @@ interface BookmarkSectionProps {
   onDragStateChange: (item: Bookmark | null) => void;
   onFolderDragStateChange: (folder: BookmarksFolder | null) => void;
   onMoveToFolder: (bookmarkId: string, folderId: string) => void;
-  onCreateFolder: (dragId: string, targetId: string) => void;
+  onCreateFolder: (dragId: string, targetId: string) => Promise<string | null>;
   onMoveOutOfFolder: (item: Bookmark, folder: BookmarksFolder) => void;
   onRenameFolder: (folder: BookmarksFolder, name: string) => void;
   removingFolderId: string | null;
@@ -78,10 +78,18 @@ export function BookmarkSection({
   const titleCancelRef = useRef(false);
   const titleDoneRef = useRef(false);
   const [mergingIds, setMergingIds] = useState<string[]>([]);
+  const [mergeOffsets, setMergeOffsets] = useState<Record<string, { x: number; y: number }>>({});
+  const [bornOffset, setBornOffset] = useState<{ x: number; y: number } | null>(null);
   const [arrivingId, setArrivingId] = useState<string | null>(null);
+  const [bornFolderId, setBornFolderId] = useState<string | null>(null);
   const [settling, setSettling] = useState(false);
   const mergingRef = useRef(false);
   const settleTimer = useRef<number | null>(null);
+  const bornTimer = useRef<number | null>(null);
+  const mergeCenter = useRef<{ x: number; y: number } | null>(null);
+  const foldersRef = useRef(folders);
+  foldersRef.current = folders;
+  const removalRects = useRef<Map<string, DOMRect> | null>(null);
   const panelExitTimer = useRef<number | null>(null);
   const hoverTimer = useRef<number | null>(null);
   const hoverTarget = useRef<string | null>(null);
@@ -119,7 +127,49 @@ export function BookmarkSection({
   useEffect(() => () => {
     document.body.classList.remove("is-dragging");
     if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+    if (bornTimer.current !== null) window.clearTimeout(bornTimer.current);
   }, []);
+
+  // 删除文件夹时先记录所有卡片的位置，等 Chrome 真正移除后用 FLIP
+  // 把剩余卡片平滑地补到新位置，避免网格瞬间跳一格。
+  useEffect(() => {
+    if (!removingFolderId) return;
+    const positions = new Map<string, DOMRect>();
+    document.querySelectorAll<HTMLElement>(".folder-card, #grid .card").forEach((element) => {
+      const id = element.dataset.folderId ?? element.dataset.id;
+      if (id) positions.set(id, element.getBoundingClientRect());
+    });
+    removalRects.current = positions;
+  }, [removingFolderId]);
+
+  useLayoutEffect(() => {
+    const previous = removalRects.current;
+    if (!previous) return;
+    removalRects.current = null;
+    const elements = document.querySelectorAll<HTMLElement>(".folder-card, #grid .card");
+    elements.forEach((element, index) => {
+      const id = element.dataset.folderId ?? element.dataset.id;
+      if (!id) return;
+      const before = previous.get(id);
+      if (!before) return;
+      const after = element.getBoundingClientRect();
+      const dx = before.left - after.left;
+      const dy = before.top - after.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      const animation = element.animate(
+        [
+          { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+          { transform: "translate3d(0, 0, 0)" },
+        ],
+        {
+          duration: 340,
+          delay: Math.min(index, 8) * 10,
+          easing: "cubic-bezier(.22, 1, .36, 1)",
+        },
+      );
+      folderFlipAnimations.current.push(animation);
+    });
+  }, [folders, bookmarks]);
 
   // Tab 只列 Chrome 的三个根，不再把根下面的文件夹拆成 tab。
   const options: CategoryOption[] = groups.map((group) => ({
@@ -331,22 +381,101 @@ export function BookmarkSection({
       hoverTimer.current = null;
       hoverTarget.current = null;
       mergingRef.current = true;
-      setMergingIds([sourceId, targetId]);
 
-      // 先让两张卡片做收拢动画，再把它们交给 Chrome 合并成文件夹。
+      // 先把两张卡的中点算出来，让它们朝同一个位置收拢；
+      // 文件夹在 API 返回后才真正出现，所以卡片的收拢和文件夹的弹出
+      // 可以共用同一个视觉中心，而不是各自原地缩小。
+      const scope = openFolderId ? ".folder-panel-grid" : "#grid";
+      const sourceEl = document.querySelector<HTMLElement>(
+        `${scope} .card[data-id="${CSS.escape(sourceId)}"]`,
+      );
+      const targetEl = document.querySelector<HTMLElement>(
+        `${scope} .card[data-id="${CSS.escape(targetId)}"]`,
+      );
+      const sourceRect = sourceEl?.getBoundingClientRect();
+      const targetRect = targetEl?.getBoundingClientRect();
+      if (sourceRect && targetRect) {
+        const midX = (sourceRect.left + sourceRect.width / 2 + targetRect.left + targetRect.width / 2) / 2;
+        const midY = (sourceRect.top + sourceRect.height / 2 + targetRect.top + targetRect.height / 2) / 2;
+        mergeCenter.current = { x: midX, y: midY };
+        setMergeOffsets({
+          [sourceId]: {
+            x: midX - (sourceRect.left + sourceRect.width / 2),
+            y: midY - (sourceRect.top + sourceRect.height / 2),
+          },
+          [targetId]: {
+            x: midX - (targetRect.left + targetRect.width / 2),
+            y: midY - (targetRect.top + targetRect.height / 2),
+          },
+        });
+      } else {
+        mergeCenter.current = null;
+      }
+      setMergingIds([sourceId, targetId]);
+      setDropTarget(null);
+      setFolderDropTarget(null);
+
+      // 卡片动画到 55% 左右时再让 Chrome 真正重建文件夹；
+      // 如果创建得太早，列表会立刻重排，收拢动画会被截断。
       window.setTimeout(() => {
-        onCreateFolder(sourceId, targetId);
         folderDragRef.current = null;
         setDragId(null);
         setDropTarget(null);
         setFolderDragId(null);
         setFolderDropTarget(null);
-        setMergingIds([]);
-        mergingRef.current = false;
         onDragStateChange(null);
         setDraggingCursor(false);
         beginSettle();
-      }, 280);
+
+        // 返回的新文件夹 id 用来触发弹出生效，确保它不是在网格里凭空出现。
+        void onCreateFolder(sourceId, targetId)
+          .then((createdId) => {
+            if (!createdId) return;
+            if (bornTimer.current !== null) window.clearTimeout(bornTimer.current);
+            let tries = 0;
+            const announce = () => {
+              const folder = foldersRef.current.find(
+                (entry) => entry.chromeId === createdId || entry.id === createdId,
+              );
+              const element = folder
+                ? document.querySelector<HTMLElement>(
+                    `.folder-card[data-folder-id="${CSS.escape(folder.id)}"]`,
+                  )
+                : null;
+              if (!element) {
+                tries += 1;
+                if (tries < 24) window.requestAnimationFrame(announce);
+                return;
+              }
+              const rect = element.getBoundingClientRect();
+              const center = mergeCenter.current;
+              setBornOffset(
+                center
+                  ? {
+                      x: center.x - (rect.left + rect.width / 2),
+                      y: center.y - (rect.top + rect.height / 2),
+                    }
+                  : null,
+              );
+              setBornFolderId(createdId);
+              bornTimer.current = window.setTimeout(() => {
+                setBornFolderId(null);
+                setBornOffset(null);
+                bornTimer.current = null;
+              }, 1000);
+            };
+            window.requestAnimationFrame(announce);
+          })
+          .catch(() => {
+            // StartPage 已经负责 toast；动画状态在下方统一清理。
+          });
+      }, 240);
+
+      window.setTimeout(() => {
+        setMergingIds([]);
+        setMergeOffsets({});
+        mergingRef.current = false;
+      }, 480);
     }, 1500);
   };
 
@@ -598,6 +727,8 @@ export function BookmarkSection({
                 isDragging={folderCardDragId === folder.id}
                 isDropTarget={folderHoverId === folder.id}
                 isRemoving={removingFolderId === folder.id}
+                isBorn={bornFolderId === folder.id || bornFolderId === folder.chromeId}
+                bornOffset={bornOffset}
                 onFolderDragStart={handleFolderCardDragStart}
                 onFolderDragEnd={handleFolderCardDragEnd}
                 onDropBookmark={handleDropOnFolder}
@@ -623,6 +754,7 @@ export function BookmarkSection({
                 onDragEnd={handleDragEnd}
                 isDragging={dragId === item.id}
                 isMerging={mergingIds.includes(item.id)}
+                mergeOffset={mergeOffsets[item.id]}
                 isArriving={arrivingId === item.id}
                 dropSide={dropTarget?.id === item.id ? dropTarget.side : null}
               />
@@ -725,6 +857,8 @@ export function BookmarkSection({
                       compact
                       isDragging={folderCardDragId === folder.id}
                       isDropTarget={folderHoverId === folder.id}
+                      isBorn={bornFolderId === folder.id || bornFolderId === folder.chromeId}
+                      bornOffset={bornOffset}
                       onFolderDragStart={handleFolderCardDragStart}
                       onFolderDragEnd={handleFolderCardDragEnd}
                       onDropBookmark={handleDropOnFolder}
@@ -738,7 +872,7 @@ export function BookmarkSection({
                   ))}
                   {folderBookmarks.map((item, index) => (
                     <BookmarkCard
-                      key={`${openFolder.id}:${item.id}`}
+                      key={item.id}
                       item={item}
                       index={childFolders.length + index}
                       isPinned={pinned.has(item.id)}
@@ -750,6 +884,7 @@ export function BookmarkSection({
                       onDragEnd={handleFolderDragEnd}
                       isDragging={folderDragId === item.id}
                       isMerging={mergingIds.includes(item.id)}
+                      mergeOffset={mergeOffsets[item.id]}
                       dropSide={folderDropTarget?.id === item.id ? folderDropTarget.side : null}
                       variant="folder"
                     />

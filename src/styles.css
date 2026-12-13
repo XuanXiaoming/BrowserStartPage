@@ -1884,20 +1884,83 @@
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
-    /* 两个书签合并成文件夹前的收拢动画。 */
+    /* 两张书签向同一个中点收拢，随后由新文件夹从该位置弹出。 */
     @keyframes card-merge {
-      0% { transform: scale(1); opacity: 1; }
-      45% {
-        transform: scale(0.94);
-        border-color: var(--accent);
-        box-shadow: 0 0 0 3px var(--accent-soft);
+      0% {
+        transform: translate3d(0, 0, 0) scale(1);
+        opacity: 1;
+        border-color: var(--line);
       }
-      100% { transform: scale(0.72); opacity: 0.08; filter: blur(1px); }
+      16% {
+        transform: translate3d(0, -2px, 0) scale(1.01);
+        border-color: var(--accent);
+        box-shadow: 0 8px 24px -18px color-mix(in srgb, var(--accent) 48%, transparent);
+      }
+      58% {
+        transform: translate3d(var(--merge-x, 0), var(--merge-y, 0), 0) scale(0.86);
+        opacity: 1;
+        border-color: var(--accent);
+      }
+      82% {
+        transform: translate3d(var(--merge-x, 0), var(--merge-y, 0), 0) scale(0.82);
+        opacity: 0.82;
+      }
+      100% {
+        transform: translate3d(var(--merge-x, 0), var(--merge-y, 0), 0) scale(0.76);
+        opacity: 0;
+      }
+    }
+    @keyframes card-merge-text {
+      0%, 54% { opacity: 1; }
+      78%, 100% { opacity: 0; }
     }
     .card.is-merging {
-      z-index: 6;
-      animation: card-merge 0.28s var(--ease-soft) both;
+      z-index: 8;
+      animation: card-merge 0.44s cubic-bezier(.2, .8, .2, 1) both;
       pointer-events: none;
+      transform-origin: center;
+      will-change: transform, opacity;
+    }
+    .card.is-merging .card-text {
+      animation: card-merge-text 0.44s ease both;
+    }
+    .card.is-merging .card-actions {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* 新文件夹从合并点弹出，数量徽章稍后跟上。 */
+    @keyframes folder-born {
+      0% {
+        opacity: 0;
+        transform: translate3d(var(--born-x, 0), var(--born-y, 0), 0) scale(0.72);
+        box-shadow: 0 0 0 0 var(--accent-soft);
+      }
+      48% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1.035);
+        box-shadow: 0 0 0 6px var(--accent-soft);
+      }
+      78% {
+        transform: translate3d(0, 0, 0) scale(0.995);
+      }
+      100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+        box-shadow: 0 1px 2px var(--shadow-color);
+      }
+    }
+    @keyframes folder-count-pop {
+      0%, 100% { transform: scale(1); }
+      48% { transform: scale(1.16); }
+    }
+    .folder-card.is-born {
+      z-index: 5;
+      animation: folder-born 0.52s var(--ease-spring) both;
+      transform-origin: center;
+    }
+    .folder-card.is-born .folder-count {
+      animation: folder-count-pop 0.52s var(--ease-spring) both;
     }
 
     /* 从文件夹拖出的书签落回外部列表时的到位动画。 */
@@ -1912,15 +1975,28 @@
       border-color: var(--accent-line);
     }
 
+    /* 删除文件夹：像合上文件夹一样收拢，不用 blur。 */
     @keyframes folder-remove {
-      0% { transform: scale(1); opacity: 1; }
-      55% { transform: scale(0.94); border-color: var(--accent); }
-      100% { transform: scale(0.68); opacity: 0; filter: blur(2px); }
+      0% {
+        transform: scale(1) rotate(0deg);
+        opacity: 1;
+      }
+      38% {
+        transform: scaleX(0.97) scaleY(0.84) rotate(-0.7deg);
+        opacity: 0.92;
+        border-color: var(--accent);
+        box-shadow: 0 8px 20px -18px color-mix(in srgb, var(--accent) 55%, transparent);
+      }
+      100% {
+        transform: scaleX(0.9) scaleY(0.58) rotate(-1deg);
+        opacity: 0;
+      }
     }
     .folder-card.is-removing {
       z-index: 4;
       pointer-events: none;
-      animation: folder-remove 0.34s var(--ease-soft) both;
+      transform-origin: center;
+      animation: folder-remove 0.34s cubic-bezier(.4, 0, .2, 1) both;
     }
 
     @media (max-width: 1099px) {

@@ -20,6 +20,7 @@ interface BookmarkCardProps {
   draggable?: boolean;
   variant?: "grid" | "folder";
   isMerging?: boolean;
+  mergeOffset?: { x: number; y: number };
   isArriving?: boolean;
 }
 
@@ -150,6 +151,7 @@ export function BookmarkCard({
   draggable = true,
   variant = "grid",
   isMerging = false,
+  mergeOffset,
   isArriving = false,
 }: BookmarkCardProps) {
   const [editing, setEditing] = useState(false);
@@ -276,7 +278,14 @@ export function BookmarkCard({
       )}
       data-id={item.id}
       data-dragging={isDragging ? "true" : undefined}
-      style={{ "--d": `${delay}ms`, "--h": item.hue } as CSSProperties}
+      style={
+        {
+          "--d": `${delay}ms`,
+          "--h": item.hue,
+          "--merge-x": `${mergeOffset?.x ?? 0}px`,
+          "--merge-y": `${mergeOffset?.y ?? 0}px`,
+        } as CSSProperties
+      }
       ref={cardRef}
       draggable={draggable && !editing}
       onClick={onCardClick}

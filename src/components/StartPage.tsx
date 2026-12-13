@@ -248,10 +248,18 @@ export function StartPage() {
     setDeleteError("");
     try {
       if (deleteTarget.kind === "folder") {
-        await deleteChromeFolder(deleteTarget.folder.chromeId);
+        const folder = deleteTarget.folder;
+        // 先收起确认框，让文件夹的“收拢”动画可见，再真正删除 Chrome 数据。
         setDeleteTarget(null);
-        showToast(`已删除文件夹「${deleteTarget.folder.name}」`);
-        retry();
+        setRemovingFolderId(folder.id);
+        try {
+          await new Promise((resolve) => window.setTimeout(resolve, 340));
+          await deleteChromeFolder(folder.chromeId);
+          showToast(`已删除文件夹「${folder.name}」`);
+          retry();
+        } finally {
+          setRemovingFolderId(null);
+        }
         return;
       }
 
@@ -444,12 +452,12 @@ export function StartPage() {
     async (dragId: string, targetId: string) => {
       const dragged = bookmarks.find((entry) => entry.id === dragId);
       const target = bookmarks.find((entry) => entry.id === targetId);
-      if (!dragged?.chromeId || !target?.chromeId) return;
+      if (!dragged?.chromeId || !target?.chromeId) return null;
 
       const parentChromeId = target.folderId
         ? folders.find((folder) => folder.id === target.folderId)?.chromeId
         : rootChromeId(target.groupId);
-      if (!parentChromeId) return;
+      if (!parentChromeId) return null;
 
       const parentKey = target.folderId ?? target.groupId;
       const siblings = new Set(
@@ -472,8 +480,10 @@ export function StartPage() {
         await moveChromeBookmarkToFolder(target.chromeId, folderId);
         showToast(`已新建「${name}」并移入 2 个书签`);
         retry();
+        return folderId;
       } catch (caught) {
         showToast(caught instanceof Error ? caught.message : "新建文件夹失败");
+        return null;
       }
     },
     [bookmarks, folders, retry, showToast],

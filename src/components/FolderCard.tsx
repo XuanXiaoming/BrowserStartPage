@@ -1,4 +1,4 @@
-import { useRef, type DragEvent } from "react";
+import { useRef, type CSSProperties, type DragEvent } from "react";
 import type { BookmarksFolder } from "@/lib/api";
 import type { Bookmark } from "@/lib/bookmarks";
 import { linkLabel } from "@/lib/utils";
@@ -12,6 +12,8 @@ type FolderCardProps = {
   isDragging?: boolean;
   isDropTarget?: boolean;
   isRemoving?: boolean;
+  isBorn?: boolean;
+  bornOffset?: { x: number; y: number } | null;
   onFolderDragStart?: (folder: BookmarksFolder) => void;
   onFolderDragEnd?: () => void;
   onDropBookmark?: (folder: BookmarksFolder) => void;
@@ -27,6 +29,8 @@ export function FolderCard({
   isDragging = false,
   isDropTarget = false,
   isRemoving = false,
+  isBorn = false,
+  bornOffset,
   onFolderDragStart,
   onFolderDragEnd,
   onDropBookmark,
@@ -43,8 +47,14 @@ export function FolderCard({
     <div
       role="button"
       tabIndex={0}
-      className={`folder-card${compact ? " is-compact" : ""}${isDragging ? " is-dragging" : ""}${isDropTarget ? " is-drop-target" : ""}${isRemoving ? " is-removing" : ""}`}
+      className={`folder-card${compact ? " is-compact" : ""}${isDragging ? " is-dragging" : ""}${isDropTarget ? " is-drop-target" : ""}${isRemoving ? " is-removing" : ""}${isBorn ? " is-born" : ""}`}
       data-folder-id={folder.id}
+      style={
+        {
+          "--born-x": `${bornOffset?.x ?? 0}px`,
+          "--born-y": `${bornOffset?.y ?? 0}px`,
+        } as CSSProperties
+      }
       draggable={Boolean(onFolderDragStart)}
       onClick={(event) => {
         if (dragged.current) {
