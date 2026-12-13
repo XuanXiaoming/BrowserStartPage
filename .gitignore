@@ -3,8 +3,13 @@ dist/
 release/
 .keys/
 preview/
+preview-*/
+preview-*.png
 *.pem
 *.crx
 *.zip
+*.log
 .extension-test-profile/
+.extension-*/
+.tmp-*/
 .DS_Store

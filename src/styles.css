@@ -1374,6 +1374,20 @@
       outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
+    .folder-card[draggable="true"] {
+      cursor: grab;
+    }
+    .folder-card.is-dragging {
+      opacity: 0.42;
+      transform: none;
+    }
+    .folder-card.is-drop-target {
+      z-index: 3;
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      transform: translateY(-2px);
+      box-shadow: 0 2px 4px var(--shadow-color), 0 18px 34px -22px var(--accent);
+    }
     .folder-glyph {
       display: grid;
       place-items: center;
@@ -1446,7 +1460,12 @@
       background: var(--surface);
       box-shadow: 0 2px 5px var(--shadow-color), 0 40px 90px -30px var(--lift-color);
       overscroll-behavior: contain;
+      scrollbar-width: none;
       animation: folder-panel-in 0.3s var(--ease-spring) both;
+    }
+    .folder-panel::-webkit-scrollbar {
+      width: 0;
+      height: 0;
     }
     .folder-panel-head {
       position: sticky;
@@ -1515,29 +1534,35 @@
       background: var(--accent-soft);
     }
     .folder-crumb button.is-current {
+      max-width: 240px;
       color: var(--ink);
+      font-size: 15px;
       font-weight: 600;
-      cursor: default;
+      line-height: 1.4;
+    }
+    .folder-crumb button.is-current:hover {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .folder-title-input {
+      width: 240px;
+      max-width: 42vw;
+      height: 29px;
+      padding: 3px 8px;
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      background: var(--surface);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+      color: var(--ink);
+      font-family: var(--body-font);
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.4;
+      outline: none;
     }
     .folder-crumb-sep {
       color: var(--line-2, var(--muted));
       font-size: 11px;
-    }
-    .folder-panel-meta {
-      display: flex;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 12px 2px 0;
-      color: var(--muted);
-      font-size: 11px;
-    }
-    .folder-panel-path {
-      overflow: hidden;
-      max-width: 55%;
-      font-family: var(--mono-font);
-      font-size: 10px;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
     .folder-panel-grid {
       display: grid;
@@ -1884,6 +1909,4 @@
         padding: 12px 14px 10px;
       }
       .folder-panel-grid { grid-template-columns: 1fr; }
-      .folder-panel-meta { flex-direction: column; gap: 4px; }
-      .folder-panel-path { max-width: 100%; }
     }

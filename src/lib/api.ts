@@ -253,3 +253,40 @@ export async function moveBookmark(chromeId: string, parentChromeId: string, ind
     throw new BookmarksApiError(cause instanceof Error ? cause.message : "移动 Chrome 书签失败。");
   }
 }
+
+export async function moveBookmarkToFolder(chromeId: string, parentChromeId: string): Promise<void> {
+  if (!hasChromeBookmarks()) throw new BookmarksApiError("当前环境没有 chrome.bookmarks 权限。");
+  try {
+    await chrome.bookmarks.move(chromeId, { parentId: parentChromeId });
+  } catch (cause) {
+    throw new BookmarksApiError(cause instanceof Error ? cause.message : "移动书签到文件夹失败。");
+  }
+}
+
+export async function deleteFolder(chromeId: string): Promise<void> {
+  if (!hasChromeBookmarks()) throw new BookmarksApiError("当前环境没有 chrome.bookmarks 权限。");
+  try {
+    await chrome.bookmarks.removeTree(chromeId);
+  } catch (cause) {
+    throw new BookmarksApiError(cause instanceof Error ? cause.message : "删除 Chrome 文件夹失败。");
+  }
+}
+
+export async function renameFolder(chromeId: string, name: string): Promise<void> {
+  if (!hasChromeBookmarks()) throw new BookmarksApiError("当前环境没有 chrome.bookmarks 权限。");
+  try {
+    await chrome.bookmarks.update(chromeId, { title: name });
+  } catch (cause) {
+    throw new BookmarksApiError(cause instanceof Error ? cause.message : "重命名 Chrome 文件夹失败。");
+  }
+}
+
+export async function createFolder(name: string, parentChromeId: string): Promise<string> {
+  if (!hasChromeBookmarks()) throw new BookmarksApiError("当前环境没有 chrome.bookmarks 权限。");
+  try {
+    const folder = await chrome.bookmarks.create({ parentId: parentChromeId, title: name });
+    return folder.id;
+  } catch (cause) {
+    throw new BookmarksApiError(cause instanceof Error ? cause.message : "新建 Chrome 文件夹失败。");
+  }
+}

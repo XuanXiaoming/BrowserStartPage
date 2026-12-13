@@ -13,6 +13,7 @@ interface BookmarkCardProps {
   onSave: (id: string, name: string, url: string) => boolean;
   onDragStart?: (id: string) => void;
   onDragOver?: (id: string, before: boolean) => void;
+  onDragLeave?: (id: string) => void;
   onDragEnd?: () => void;
   isDragging?: boolean;
   dropSide?: "before" | "after" | null;
@@ -105,6 +106,7 @@ export function BookmarkCard({
   onSave,
   onDragStart,
   onDragOver,
+  onDragLeave,
   onDragEnd,
   isDragging = false,
   dropSide = null,
@@ -240,6 +242,11 @@ export function BookmarkCard({
       }}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
+      onDragLeave={(event) => {
+        if (!onDragLeave) return;
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        onDragLeave(item.id);
+      }}
       onDrop={(event) => {
         event.preventDefault();
         onDragEnd?.();

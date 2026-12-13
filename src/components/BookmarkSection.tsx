@@ -24,6 +24,10 @@ interface BookmarkSectionProps {
   onSave: (id: string, name: string, url: string) => boolean;
   onMove: (dragId: string, targetId: string, before: boolean) => void;
   onDragStateChange: (item: Bookmark | null) => void;
+  onFolderDragStateChange: (folder: BookmarksFolder | null) => void;
+  onMoveToFolder: (bookmarkId: string, folderId: string) => void;
+  onCreateFolder: (dragId: string, targetId: string) => void;
+  onRenameFolder: (folder: BookmarksFolder, name: string) => void;
 }
 
 type DropSide = "before" | "after";
@@ -52,12 +56,25 @@ export function BookmarkSection({
   onSave,
   onMove,
   onDragStateChange,
+  onFolderDragStateChange,
+  onMoveToFolder,
+  onCreateFolder,
+  onRenameFolder,
 }: BookmarkSectionProps) {
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; side: DropSide } | null>(null);
+  const [folderCardDragId, setFolderCardDragId] = useState<string | null>(null);
+  const [folderHoverId, setFolderHoverId] = useState<string | null>(null);
   const [folderDragId, setFolderDragId] = useState<string | null>(null);
   const [folderDropTarget, setFolderDropTarget] = useState<{ id: string; side: DropSide } | null>(null);
+  const [renamingTitle, setRenamingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const titleCancelRef = useRef(false);
+  const titleDoneRef = useRef(false);
+  const hoverTimer = useRef<number | null>(null);
+  const hoverTarget = useRef<string | null>(null);
   const flipRects = useRef<Map<string, DOMRect> | null>(null);
   const flipAnimations = useRef<Animation[]>([]);
   const folderFlipRects = useRef<Map<string, DOMRect> | null>(null);
@@ -77,7 +94,7 @@ export function BookmarkSection({
 
   // 当前 tab 的直接子文件夹 + 直属书签。文件夹内的书签只在弹层里出现，不拉平到根。
   const rootFolders = folders.filter(
-    (folder) => folder.root === activeRoot && !folder.parentId && folder.count > 0,
+    (folder) => folder.root === activeRoot && !folder.parentId,
   );
   const directBookmarks = bookmarks.filter(
     (item) => item.root === activeRoot && !item.folderId,
@@ -100,16 +117,41 @@ export function BookmarkSection({
     }
   }
   const childFolders = openFolder
-    ? folders.filter((folder) => folder.parentId === openFolder.id && folder.count > 0)
+    ? folders.filter((folder) => folder.parentId === openFolder.id)
     : [];
   const folderBookmarks = openFolder
     ? bookmarks.filter((bookmark) => bookmark.folderId === openFolder.id)
     : [];
 
   useEffect(() => {
+    if (openFolderId && !folders.some((folder) => folder.id === openFolderId)) {
+      setOpenFolderId(null);
+    }
+  }, [folders, openFolderId]);
+
+  useEffect(() => {
+    setRenamingTitle(false);
+    titleCancelRef.current = false;
+    setTitleDraft(openFolder?.name ?? "");
+  }, [openFolderId, openFolder?.name]);
+
+  useEffect(() => {
+    if (!renamingTitle) return;
+    const input = titleInputRef.current;
+    input?.focus();
+    input?.select();
+  }, [renamingTitle]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!openFolderId) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpenFolderId(null);
+      if (event.key === "Escape" && !renamingTitle) setOpenFolderId(null);
     };
     document.addEventListener("keydown", onKeyDown);
     const previousOverflow = document.body.style.overflow;
@@ -118,13 +160,7 @@ export function BookmarkSection({
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-  }, [openFolderId]);
-
-  useEffect(() => {
-    if (openFolderId && !folders.some((folder) => folder.id === openFolderId)) {
-      setOpenFolderId(null);
-    }
-  }, [folders, openFolderId]);
+  }, [openFolderId, renamingTitle]);
 
   useEffect(() => {
     folderFlipRects.current = null;
@@ -233,7 +269,34 @@ export function BookmarkSection({
     setOpenFolderId(null);
   };
 
+  const clearHoverFolder = () => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+    hoverTarget.current = null;
+  };
+
+  const scheduleHoverFolder = (sourceId: string | null, targetId: string) => {
+    if (!sourceId || sourceId === targetId) return;
+    if (hoverTarget.current === targetId && hoverTimer.current !== null) return;
+    clearHoverFolder();
+    hoverTarget.current = targetId;
+    hoverTimer.current = window.setTimeout(() => {
+      hoverTimer.current = null;
+      hoverTarget.current = null;
+      onCreateFolder(sourceId, targetId);
+      folderDragRef.current = null;
+      setDragId(null);
+      setDropTarget(null);
+      setFolderDragId(null);
+      setFolderDropTarget(null);
+      onDragStateChange(null);
+    }, 2000);
+  };
+
   const handleDragStart = (id: string) => {
+    clearHoverFolder();
     setDragId(id);
     setDropTarget(null);
     onDragStateChange(bookmarks.find((item) => item.id === id) ?? null);
@@ -242,6 +305,7 @@ export function BookmarkSection({
   const handleDragOver = (id: string, before: boolean) => {
     if (!dragId || dragId === id) return;
     setDropTarget({ id, side: before ? "before" : "after" });
+    scheduleHoverFolder(dragId, id);
 
     const positions = new Map<string, DOMRect>();
     document.querySelectorAll<HTMLElement>("#grid .card").forEach((element) => {
@@ -251,13 +315,19 @@ export function BookmarkSection({
     onMove(dragId, id, before);
   };
 
+  const handleDragLeave = (id: string) => {
+    if (hoverTarget.current === id) clearHoverFolder();
+  };
+
   const handleDragEnd = () => {
+    clearHoverFolder();
     setDragId(null);
     setDropTarget(null);
     onDragStateChange(null);
   };
 
   const handleFolderDragStart = (id: string) => {
+    clearHoverFolder();
     folderDragRef.current = id;
     setFolderDragId(id);
     setFolderDropTarget(null);
@@ -268,6 +338,7 @@ export function BookmarkSection({
     const dragIdNow = folderDragRef.current;
     if (!dragIdNow || dragIdNow === id) return;
     setFolderDropTarget({ id, side: before ? "before" : "after" });
+    scheduleHoverFolder(dragIdNow, id);
 
     const positions = new Map<string, DOMRect>();
     document.querySelectorAll<HTMLElement>(".folder-panel-grid .card").forEach((element) => {
@@ -278,10 +349,59 @@ export function BookmarkSection({
   };
 
   const handleFolderDragEnd = () => {
+    clearHoverFolder();
     folderDragRef.current = null;
     setFolderDragId(null);
     setFolderDropTarget(null);
     onDragStateChange(null);
+  };
+
+  const handleDropOnFolder = (folder: BookmarksFolder) => {
+    if (!dragId) return;
+    const sourceId = dragId;
+    clearHoverFolder();
+    setDragId(null);
+    setDropTarget(null);
+    setFolderHoverId(null);
+    onMoveToFolder(sourceId, folder.id);
+    onDragStateChange(null);
+  };
+
+  const handleFolderCardDragStart = (folder: BookmarksFolder) => {
+    clearHoverFolder();
+    setFolderCardDragId(folder.id);
+    onFolderDragStateChange(folder);
+  };
+
+  const handleFolderCardDragEnd = () => {
+    setFolderCardDragId(null);
+    setFolderHoverId(null);
+    // Chrome may dispatch dragend before drop when the source is a button.
+    // Keep the trash mounted for one task so the drop can request deletion.
+    window.setTimeout(() => onFolderDragStateChange(null), 0);
+  };
+
+  const beginRename = () => {
+    if (!openFolder) return;
+    titleCancelRef.current = false;
+    titleDoneRef.current = false;
+    setTitleDraft(openFolder.name);
+    setRenamingTitle(true);
+  };
+
+  const saveTitle = () => {
+    if (!openFolder || !renamingTitle || titleDoneRef.current) return;
+    titleDoneRef.current = true;
+    setRenamingTitle(false);
+    const next = titleDraft.trim();
+    if (next && next !== openFolder.name) onRenameFolder(openFolder, next);
+  };
+
+  const cancelTitle = () => {
+    titleCancelRef.current = true;
+    titleDoneRef.current = true;
+    setRenamingTitle(false);
+    setTitleDraft(openFolder?.name ?? "");
   };
 
   const renderFilter = (option: CategoryOption) => (
@@ -364,12 +484,27 @@ export function BookmarkSection({
             tabIndex={0}
             aria-label={`${current.name}的下一级书签和文件夹`}
             aria-busy={loading ? "true" : "false"}
-            data-dragging={dragId ? "true" : undefined}
+            data-dragging={dragId || folderCardDragId ? "true" : undefined}
             hidden={visibleCount === 0}
             style={{ paddingTop: 20, paddingBottom: 26 }}
           >
             {rootFolders.map((folder) => (
-              <FolderCard key={folder.id} folder={folder} onOpen={setOpenFolderId} />
+              <FolderCard
+                key={folder.id}
+                folder={folder}
+                onOpen={setOpenFolderId}
+                isDragging={folderCardDragId === folder.id}
+                isDropTarget={folderHoverId === folder.id}
+                onFolderDragStart={handleFolderCardDragStart}
+                onFolderDragEnd={handleFolderCardDragEnd}
+                onDropBookmark={handleDropOnFolder}
+                onBookmarkDragOver={(target) => {
+                  if (dragId) setFolderHoverId(target.id);
+                }}
+                onBookmarkDragLeave={(target) => {
+                  setFolderHoverId((current) => (current === target.id ? null : current));
+                }}
+              />
             ))}
             {directBookmarks.map((item, index) => (
               <BookmarkCard
@@ -381,6 +516,7 @@ export function BookmarkSection({
                 onSave={onSave}
                 onDragStart={handleDragStart}
                 onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
                 onDragEnd={handleDragEnd}
                 isDragging={dragId === item.id}
                 dropSide={dropTarget?.id === item.id ? dropTarget.side : null}
@@ -407,35 +543,85 @@ export function BookmarkSection({
                     <span aria-hidden="true">←</span>
                   </button>
                   <div className="folder-crumbs">
-                    {trail.map((folder, index) => (
-                      <span className="folder-crumb" key={folder.id}>
-                        <button
-                          type="button"
-                          className={index === trail.length - 1 ? "is-current" : undefined}
-                          onClick={() => setOpenFolderId(folder.id)}
-                        >
-                          {folder.name}
-                        </button>
-                        {index < trail.length - 1 ? <span className="folder-crumb-sep">/</span> : null}
-                      </span>
-                    ))}
+                    {trail.map((folder, index) => {
+                      const isCurrent = index === trail.length - 1;
+                      return (
+                        <span className="folder-crumb" key={folder.id}>
+                          {isCurrent && renamingTitle ? (
+                            <input
+                              ref={titleInputRef}
+                              className="folder-title-input"
+                              value={titleDraft}
+                              aria-label="文件夹名称"
+                              maxLength={120}
+                              onChange={(event) => setTitleDraft(event.target.value)}
+                              onBlur={() => {
+                                if (titleDoneRef.current) {
+                                  titleDoneRef.current = false;
+                                  return;
+                                }
+                                if (titleCancelRef.current) {
+                                  titleCancelRef.current = false;
+                                  return;
+                                }
+                                saveTitle();
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  saveTitle();
+                                  event.currentTarget.blur();
+                                } else if (event.key === "Escape") {
+                                  event.preventDefault();
+                                  cancelTitle();
+                                  event.currentTarget.blur();
+                                }
+                              }}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              className={isCurrent ? "is-current folder-title-button" : undefined}
+                              title={isCurrent ? "点击重命名文件夹" : undefined}
+                              onClick={() => {
+                                if (isCurrent) beginRename();
+                                else setOpenFolderId(folder.id);
+                              }}
+                            >
+                              {folder.name}
+                            </button>
+                          )}
+                          {index < trail.length - 1 ? <span className="folder-crumb-sep">/</span> : null}
+                        </span>
+                      );
+                    })}
                   </div>
                   <button type="button" className="folder-close" onClick={() => setOpenFolderId(null)} aria-label="关闭文件夹">
                     ×
                   </button>
                 </div>
-                <div className="folder-panel-meta">
-                  <span>
-                    {openFolder.count} 个书签 · {openFolder.direct} 个直属
-                  </span>
-                  <span className="folder-panel-path">{openFolder.path}</span>
-                </div>
                 <div
                   className="folder-panel-grid"
-                  data-dragging={folderDragId ? "true" : undefined}
+                  data-dragging={folderDragId || folderCardDragId ? "true" : undefined}
                 >
                   {childFolders.map((folder) => (
-                    <FolderCard key={folder.id} folder={folder} onOpen={setOpenFolderId} compact />
+                    <FolderCard
+                      key={folder.id}
+                      folder={folder}
+                      onOpen={setOpenFolderId}
+                      compact
+                      isDragging={folderCardDragId === folder.id}
+                      isDropTarget={folderHoverId === folder.id}
+                      onFolderDragStart={handleFolderCardDragStart}
+                      onFolderDragEnd={handleFolderCardDragEnd}
+                      onDropBookmark={handleDropOnFolder}
+                      onBookmarkDragOver={(target) => {
+                        if (dragId) setFolderHoverId(target.id);
+                      }}
+                      onBookmarkDragLeave={(target) => {
+                        setFolderHoverId((current) => (current === target.id ? null : current));
+                      }}
+                    />
                   ))}
                   {folderBookmarks.map((item, index) => (
                     <BookmarkCard
@@ -447,6 +633,7 @@ export function BookmarkSection({
                       onSave={onSave}
                       onDragStart={handleFolderDragStart}
                       onDragOver={handleFolderDragOver}
+                      onDragLeave={handleDragLeave}
                       onDragEnd={handleFolderDragEnd}
                       isDragging={folderDragId === item.id}
                       dropSide={folderDropTarget?.id === item.id ? folderDropTarget.side : null}

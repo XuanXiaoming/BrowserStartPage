@@ -13,10 +13,15 @@ import {
   type BookmarkEdit,
 } from "@/lib/bookmarks";
 import {
+  createFolder as createChromeFolder,
   deleteBookmark as deleteChromeBookmark,
+  deleteFolder as deleteChromeFolder,
   moveBookmark as moveChromeBookmark,
+  moveBookmarkToFolder as moveChromeBookmarkToFolder,
+  renameFolder as renameChromeFolder,
   rootChromeId,
   updateBookmark as updateChromeBookmark,
+  type BookmarksFolder,
 } from "@/lib/api";
 import {
   loadCategory,
@@ -44,6 +49,10 @@ import { Toast } from "./Toast";
 
 const DEFAULT_CATEGORY = "bar";
 
+type DeleteTarget =
+  | { kind: "bookmark"; item: Bookmark }
+  | { kind: "folder"; folder: BookmarksFolder };
+
 export function StartPage() {
   const { snapshot, error, loading, connected, retry } = useChromeBookmarks();
   const [edits, setEdits] = useState<Record<string, BookmarkEdit>>({});
@@ -58,7 +67,8 @@ export function StartPage() {
   const [customPins, setCustomPins] = useState<Bookmark[]>([]);
   const [customReady, setCustomReady] = useState(false);
   const [dragItem, setDragItem] = useState<Bookmark | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Bookmark | null>(null);
+  const [dragFolder, setDragFolder] = useState<BookmarksFolder | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [toastText, setToastText] = useState("");
@@ -233,18 +243,27 @@ export function StartPage() {
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    if (!deleteTarget.chromeId) {
-      setDeleteError("这件书签没有对应的 Chrome 记录，无法删除。");
-      return;
-    }
     setDeleting(true);
     setDeleteError("");
     try {
-      await deleteChromeBookmark(deleteTarget.chromeId);
+      if (deleteTarget.kind === "folder") {
+        await deleteChromeFolder(deleteTarget.folder.chromeId);
+        setDeleteTarget(null);
+        showToast(`已删除文件夹「${deleteTarget.folder.name}」`);
+        retry();
+        return;
+      }
+
+      const target = deleteTarget.item;
+      if (!target.chromeId) {
+        setDeleteError("这件书签没有对应的 Chrome 记录，无法删除。");
+        return;
+      }
+      await deleteChromeBookmark(target.chromeId);
       setPinned((previous) => {
-        if (!previous.has(deleteTarget.id)) return previous;
+        if (!previous.has(target.id)) return previous;
         const next = new Set(previous);
-        next.delete(deleteTarget.id);
+        next.delete(target.id);
         writeStore(STORE_PINS, JSON.stringify(Array.from(next)));
         return next;
       });
@@ -252,7 +271,7 @@ export function StartPage() {
       showToast("已从 Chrome 书签中删除");
       retry();
     } catch (caught) {
-      setDeleteError(caught instanceof Error ? caught.message : "删除失败，请确认 Chrome 数据目录可写。");
+      setDeleteError(caught instanceof Error ? caught.message : "删除失败，请稍后重试。");
     } finally {
       setDeleting(false);
     }
@@ -358,6 +377,79 @@ export function StartPage() {
     [commitMove, showToast],
   );
 
+  const renameFolder = useCallback(
+    async (folder: BookmarksFolder, name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed || trimmed === folder.name) return;
+      try {
+        await renameChromeFolder(folder.chromeId, trimmed);
+        showToast("文件夹已重命名");
+        retry();
+      } catch (caught) {
+        showToast(caught instanceof Error ? caught.message : "文件夹重命名失败");
+      }
+    },
+    [retry, showToast],
+  );
+
+  const moveToFolder = useCallback(
+    async (bookmarkId: string, folderId: string) => {
+      const item = bookmarks.find((entry) => entry.id === bookmarkId);
+      const folder = folders.find((entry) => entry.id === folderId);
+      if (!item?.chromeId || !folder?.chromeId) return;
+      // 拖入文件夹优先于“插入到某张卡片前后”的待提交排序。
+      pendingMove.current = null;
+      setDragItem(null);
+      try {
+        await moveChromeBookmarkToFolder(item.chromeId, folder.chromeId);
+        showToast(`已移动到「${folder.name}」`);
+        retry();
+      } catch (caught) {
+        showToast(caught instanceof Error ? caught.message : "移动书签到文件夹失败");
+      }
+    },
+    [bookmarks, folders, retry, showToast],
+  );
+
+  const createFolderFromBookmarks = useCallback(
+    async (dragId: string, targetId: string) => {
+      const dragged = bookmarks.find((entry) => entry.id === dragId);
+      const target = bookmarks.find((entry) => entry.id === targetId);
+      if (!dragged?.chromeId || !target?.chromeId) return;
+
+      const parentChromeId = target.folderId
+        ? folders.find((folder) => folder.id === target.folderId)?.chromeId
+        : rootChromeId(target.groupId);
+      if (!parentChromeId) return;
+
+      const parentKey = target.folderId ?? target.groupId;
+      const siblings = new Set(
+        folders
+          .filter((folder) => (folder.parentId ?? folder.groupId) === parentKey)
+          .map((folder) => folder.name),
+      );
+      let name = "新建文件夹";
+      let suffix = 2;
+      while (siblings.has(name)) {
+        name = `新建文件夹 ${suffix}`;
+        suffix += 1;
+      }
+
+      pendingMove.current = null;
+      setDragItem(null);
+      try {
+        const folderId = await createChromeFolder(name, parentChromeId);
+        await moveChromeBookmarkToFolder(dragged.chromeId, folderId);
+        await moveChromeBookmarkToFolder(target.chromeId, folderId);
+        showToast(`已新建「${name}」并移入 2 个书签`);
+        retry();
+      } catch (caught) {
+        showToast(caught instanceof Error ? caught.message : "新建文件夹失败");
+      }
+    },
+    [bookmarks, folders, retry, showToast],
+  );
+
   const updatedAt = snapshot
     ? new Date(snapshot.updatedAt).toLocaleTimeString("zh-CN", {
         hour: "2-digit",
@@ -406,6 +498,10 @@ export function StartPage() {
             onSave={saveEdit}
             onMove={moveBookmark}
             onDragStateChange={handleDragStateChange}
+            onFolderDragStateChange={setDragFolder}
+            onMoveToFolder={moveToFolder}
+            onCreateFolder={createFolderFromBookmarks}
+            onRenameFolder={renameFolder}
           />
         </main>
 
@@ -429,12 +525,16 @@ export function StartPage() {
         </footer>
       </div>
       <DeleteDropZone
-        active={Boolean(dragItem) && !deleteTarget}
-        itemName={dragItem?.name}
+        active={Boolean(dragItem || dragFolder) && !deleteTarget}
+        itemName={dragFolder?.name ?? dragItem?.name}
+        kind={dragFolder ? "folder" : "bookmark"}
         onRequestDelete={() => {
-          if (!dragItem) return;
           setDeleteError("");
-          setDeleteTarget(dragItem);
+          if (dragFolder) {
+            setDeleteTarget({ kind: "folder", folder: dragFolder });
+          } else if (dragItem) {
+            setDeleteTarget({ kind: "bookmark", item: dragItem });
+          }
         }}
       />
       {deleteTarget && typeof document !== "undefined"
@@ -450,11 +550,21 @@ export function StartPage() {
             >
               <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="deleteTitle">
                 <div className="modal-kicker">同步删除</div>
-                <h2 id="deleteTitle">从 Chrome 书签中删除？</h2>
-                <p className="modal-name">{deleteTarget.name}</p>
-                <p className="modal-url">{deleteTarget.url}</p>
+                <h2 id="deleteTitle">
+                  {deleteTarget.kind === "folder" ? "从 Chrome 中删除文件夹？" : "从 Chrome 书签中删除？"}
+                </h2>
+                <p className="modal-name">
+                  {deleteTarget.kind === "folder" ? deleteTarget.folder.name : deleteTarget.item.name}
+                </p>
+                <p className="modal-url">
+                  {deleteTarget.kind === "folder"
+                    ? `${deleteTarget.folder.count} 个书签 · ${deleteTarget.folder.path}`
+                    : deleteTarget.item.url}
+                </p>
                 <p className="modal-note">
-                  确认后会从 Chrome 书签中删除这一条，并立即同步到已登录 Chrome 的设备。
+                  {deleteTarget.kind === "folder"
+                    ? `确认后会删除这个文件夹及其中 ${deleteTarget.folder.count} 个书签，并同步到已登录 Chrome 的设备。此操作不可撤销。`
+                    : "确认后会从 Chrome 书签中删除这一条，并立即同步到已登录 Chrome 的设备。"}
                 </p>
                 {deleteError ? <p className="modal-error">{deleteError}</p> : null}
                 <div className="modal-actions">
