@@ -19,6 +19,8 @@ interface BookmarkCardProps {
   dropSide?: "before" | "after" | null;
   draggable?: boolean;
   variant?: "grid" | "folder";
+  isMerging?: boolean;
+  isArriving?: boolean;
 }
 
 export function CardIcon({ item }: { item: Bookmark }) {
@@ -112,6 +114,8 @@ export function BookmarkCard({
   dropSide = null,
   draggable = true,
   variant = "grid",
+  isMerging = false,
+  isArriving = false,
 }: BookmarkCardProps) {
   const [editing, setEditing] = useState(false);
   const [entering, setEntering] = useState(true);
@@ -133,6 +137,10 @@ export function BookmarkCard({
     input?.focus();
     input?.select();
   }, [editing]);
+
+  useEffect(() => {
+    if (isArriving) setEntering(false);
+  }, [isArriving]);
 
   const startEdit = () => {
     setName(item.name);
@@ -223,9 +231,11 @@ export function BookmarkCard({
       className={classNames(
         "card",
         variant === "folder" && "is-folder-card",
-        entering && "enter",
+        entering && !isArriving && "enter",
         editing && "is-editing",
         isDragging && "is-dragging",
+        isMerging && "is-merging",
+        isArriving && "is-arriving",
         dropSide === "before" && "drop-before",
         dropSide === "after" && "drop-after",
       )}

@@ -1536,7 +1536,7 @@
     .folder-crumb button.is-current {
       max-width: 240px;
       color: var(--ink);
-      font-size: 15px;
+      font-size: 17px;
       font-weight: 600;
       line-height: 1.4;
     }
@@ -1555,7 +1555,7 @@
       box-shadow: 0 0 0 3px var(--accent-soft);
       color: var(--ink);
       font-family: var(--body-font);
-      font-size: 15px;
+      font-size: 17px;
       font-weight: 600;
       line-height: 1.4;
       outline: none;
@@ -1568,7 +1568,8 @@
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 10px;
-      margin-top: 14px;
+      padding-top: 0;
+      padding-left: 0;
     }
     /* 弹层内卡片沿用主网格的 1.2 倍悬浮，但末列向左展开，避免操作键被面板裁掉。 */
     .folder-panel-grid .card {
@@ -1874,6 +1875,45 @@
     @keyframes folder-panel-in {
       from { opacity: 0; transform: translateY(10px) scale(0.98); }
       to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* 两个书签合并成文件夹前的收拢动画。 */
+    @keyframes card-merge {
+      0% { transform: scale(1); opacity: 1; }
+      45% {
+        transform: scale(0.94);
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
+      }
+      100% { transform: scale(0.72); opacity: 0.08; filter: blur(1px); }
+    }
+    .card.is-merging {
+      z-index: 6;
+      animation: card-merge 0.28s var(--ease-soft) both;
+      pointer-events: none;
+    }
+
+    /* 从文件夹拖出的书签落回外部列表时的到位动画。 */
+    @keyframes card-arrive {
+      0% { transform: scale(0.84); opacity: 0; border-color: var(--accent); }
+      60% { transform: scale(1.04); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .card.is-arriving {
+      z-index: 5;
+      animation: card-arrive 0.5s var(--ease-spring) both;
+      border-color: var(--accent-line);
+    }
+
+    @keyframes folder-remove {
+      0% { transform: scale(1); opacity: 1; }
+      55% { transform: scale(0.94); border-color: var(--accent); }
+      100% { transform: scale(0.68); opacity: 0; filter: blur(2px); }
+    }
+    .folder-card.is-removing {
+      z-index: 4;
+      pointer-events: none;
+      animation: folder-remove 0.34s var(--ease-soft) both;
     }
 
     @media (max-width: 1099px) {

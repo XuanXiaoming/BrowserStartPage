@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Bookmark } from "@/lib/bookmarks";
 import type { BookmarksFolder, BookmarksGroup } from "@/lib/api";
@@ -27,7 +27,9 @@ interface BookmarkSectionProps {
   onFolderDragStateChange: (folder: BookmarksFolder | null) => void;
   onMoveToFolder: (bookmarkId: string, folderId: string) => void;
   onCreateFolder: (dragId: string, targetId: string) => void;
+  onMoveOutOfFolder: (item: Bookmark, folder: BookmarksFolder) => void;
   onRenameFolder: (folder: BookmarksFolder, name: string) => void;
+  removingFolderId: string | null;
 }
 
 type DropSide = "before" | "after";
@@ -59,7 +61,9 @@ export function BookmarkSection({
   onFolderDragStateChange,
   onMoveToFolder,
   onCreateFolder,
+  onMoveOutOfFolder,
   onRenameFolder,
+  removingFolderId,
 }: BookmarkSectionProps) {
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -73,6 +77,10 @@ export function BookmarkSection({
   const titleInputRef = useRef<HTMLInputElement>(null);
   const titleCancelRef = useRef(false);
   const titleDoneRef = useRef(false);
+  const [mergingIds, setMergingIds] = useState<string[]>([]);
+  const [arrivingId, setArrivingId] = useState<string | null>(null);
+  const mergingRef = useRef(false);
+  const panelExitTimer = useRef<number | null>(null);
   const hoverTimer = useRef<number | null>(null);
   const hoverTarget = useRef<string | null>(null);
   const flipRects = useRef<Map<string, DOMRect> | null>(null);
@@ -145,6 +153,7 @@ export function BookmarkSection({
   useEffect(() => {
     return () => {
       if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+      if (panelExitTimer.current !== null) window.clearTimeout(panelExitTimer.current);
     };
   }, []);
 
@@ -170,6 +179,10 @@ export function BookmarkSection({
       folderDragRef.current = null;
       setFolderDragId(null);
       setFolderDropTarget(null);
+      if (panelExitTimer.current !== null) {
+        window.clearTimeout(panelExitTimer.current);
+        panelExitTimer.current = null;
+      }
     }
   }, [openFolderId]);
 
@@ -278,21 +291,29 @@ export function BookmarkSection({
   };
 
   const scheduleHoverFolder = (sourceId: string | null, targetId: string) => {
-    if (!sourceId || sourceId === targetId) return;
+    if (!sourceId || sourceId === targetId || mergingRef.current) return;
     if (hoverTarget.current === targetId && hoverTimer.current !== null) return;
     clearHoverFolder();
     hoverTarget.current = targetId;
     hoverTimer.current = window.setTimeout(() => {
       hoverTimer.current = null;
       hoverTarget.current = null;
-      onCreateFolder(sourceId, targetId);
-      folderDragRef.current = null;
-      setDragId(null);
-      setDropTarget(null);
-      setFolderDragId(null);
-      setFolderDropTarget(null);
-      onDragStateChange(null);
-    }, 2000);
+      mergingRef.current = true;
+      setMergingIds([sourceId, targetId]);
+
+      // 先让两张卡片做收拢动画，再把它们交给 Chrome 合并成文件夹。
+      window.setTimeout(() => {
+        onCreateFolder(sourceId, targetId);
+        folderDragRef.current = null;
+        setDragId(null);
+        setDropTarget(null);
+        setFolderDragId(null);
+        setFolderDropTarget(null);
+        setMergingIds([]);
+        mergingRef.current = false;
+        onDragStateChange(null);
+      }, 280);
+    }, 1500);
   };
 
   const handleDragStart = (id: string) => {
@@ -303,7 +324,7 @@ export function BookmarkSection({
   };
 
   const handleDragOver = (id: string, before: boolean) => {
-    if (!dragId || dragId === id) return;
+    if (!dragId || dragId === id || mergingRef.current) return;
     setDropTarget({ id, side: before ? "before" : "after" });
     scheduleHoverFolder(dragId, id);
 
@@ -320,6 +341,7 @@ export function BookmarkSection({
   };
 
   const handleDragEnd = () => {
+    if (mergingRef.current) return;
     clearHoverFolder();
     setDragId(null);
     setDropTarget(null);
@@ -336,7 +358,7 @@ export function BookmarkSection({
 
   const handleFolderDragOver = (id: string, before: boolean) => {
     const dragIdNow = folderDragRef.current;
-    if (!dragIdNow || dragIdNow === id) return;
+    if (!dragIdNow || dragIdNow === id || mergingRef.current) return;
     setFolderDropTarget({ id, side: before ? "before" : "after" });
     scheduleHoverFolder(dragIdNow, id);
 
@@ -349,11 +371,46 @@ export function BookmarkSection({
   };
 
   const handleFolderDragEnd = () => {
+    if (mergingRef.current) return;
     clearHoverFolder();
     folderDragRef.current = null;
     setFolderDragId(null);
     setFolderDropTarget(null);
     onDragStateChange(null);
+  };
+
+  const clearPanelExitTimer = () => {
+    if (panelExitTimer.current !== null) {
+      window.clearTimeout(panelExitTimer.current);
+      panelExitTimer.current = null;
+    }
+  };
+
+  // 把文件夹里的书签拖到弹层外并停留 1.5s：关闭弹层，书签回到父级列表。
+  const handlePanelDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    const sourceId = folderDragRef.current;
+    const folder = openFolder;
+    if (!sourceId || !folder) return;
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    clearPanelExitTimer();
+    panelExitTimer.current = window.setTimeout(() => {
+      panelExitTimer.current = null;
+      const item = bookmarks.find((bookmark) => bookmark.id === sourceId);
+      if (!item) return;
+      clearHoverFolder();
+      setOpenFolderId(null);
+      folderDragRef.current = null;
+      setFolderDragId(null);
+      setFolderDropTarget(null);
+      onDragStateChange(null);
+      setArrivingId(item.id);
+      onMoveOutOfFolder(item, folder);
+      window.setTimeout(() => setArrivingId(null), 1200);
+    }, 1500);
+  };
+
+  const handlePanelDragOver = () => {
+    clearPanelExitTimer();
   };
 
   const handleDropOnFolder = (folder: BookmarksFolder) => {
@@ -495,6 +552,7 @@ export function BookmarkSection({
                 onOpen={setOpenFolderId}
                 isDragging={folderCardDragId === folder.id}
                 isDropTarget={folderHoverId === folder.id}
+                isRemoving={removingFolderId === folder.id}
                 onFolderDragStart={handleFolderCardDragStart}
                 onFolderDragEnd={handleFolderCardDragEnd}
                 onDropBookmark={handleDropOnFolder}
@@ -519,6 +577,8 @@ export function BookmarkSection({
                 onDragLeave={handleDragLeave}
                 onDragEnd={handleDragEnd}
                 isDragging={dragId === item.id}
+                isMerging={mergingIds.includes(item.id)}
+                isArriving={arrivingId === item.id}
                 dropSide={dropTarget?.id === item.id ? dropTarget.side : null}
               />
             ))}
@@ -537,7 +597,14 @@ export function BookmarkSection({
                 if (event.target === event.currentTarget) setOpenFolderId(null);
               }}
             >
-              <div className="folder-panel" role="dialog" aria-modal="true" aria-label={`${openFolder.name} 文件夹`}>
+              <div
+                className="folder-panel"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`${openFolder.name} 文件夹`}
+                onDragOver={handlePanelDragOver}
+                onDragLeave={handlePanelDragLeave}
+              >
                 <div className="folder-panel-head">
                   <button type="button" className="folder-back" onClick={closeFolder} aria-label="返回上一级">
                     <span aria-hidden="true">←</span>
@@ -636,6 +703,7 @@ export function BookmarkSection({
                       onDragLeave={handleDragLeave}
                       onDragEnd={handleFolderDragEnd}
                       isDragging={folderDragId === item.id}
+                      isMerging={mergingIds.includes(item.id)}
                       dropSide={folderDropTarget?.id === item.id ? folderDropTarget.side : null}
                       variant="folder"
                     />

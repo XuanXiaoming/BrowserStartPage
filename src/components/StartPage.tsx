@@ -71,6 +71,7 @@ export function StartPage() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [removingFolderId, setRemovingFolderId] = useState<string | null>(null);
   const [toastText, setToastText] = useState("");
   const [toastVisible, setToastVisible] = useState(false);
   const toastTimer = useRef<number | null>(null);
@@ -411,6 +412,34 @@ export function StartPage() {
     [bookmarks, folders, retry, showToast],
   );
 
+  const moveOutOfFolder = useCallback(
+    async (item: Bookmark, folder: BookmarksFolder) => {
+      if (!item.chromeId || !folder.chromeId) return;
+      const parentChromeId = folder.parentId ?? rootChromeId(folder.groupId);
+      if (!parentChromeId) return;
+      const willRemove = folder.count === 1;
+      if (willRemove) setRemovingFolderId(folder.id);
+      try {
+        await moveChromeBookmarkToFolder(item.chromeId, parentChromeId);
+        // 最后一个书签离开后，文件夹已经空了：等卡片收拢动画结束再删。
+        if (willRemove) {
+          await new Promise((resolve) => window.setTimeout(resolve, 340));
+          await deleteChromeFolder(folder.chromeId);
+          showToast("已移出最后一个书签，并删除空文件夹");
+        } else {
+          showToast("已移出文件夹");
+        }
+        retry();
+      } catch (caught) {
+        showToast(caught instanceof Error ? caught.message : "移出文件夹失败");
+        retry();
+      } finally {
+        if (willRemove) setRemovingFolderId(null);
+      }
+    },
+    [retry, showToast],
+  );
+
   const createFolderFromBookmarks = useCallback(
     async (dragId: string, targetId: string) => {
       const dragged = bookmarks.find((entry) => entry.id === dragId);
@@ -501,7 +530,9 @@ export function StartPage() {
             onFolderDragStateChange={setDragFolder}
             onMoveToFolder={moveToFolder}
             onCreateFolder={createFolderFromBookmarks}
+            onMoveOutOfFolder={moveOutOfFolder}
             onRenameFolder={renameFolder}
+            removingFolderId={removingFolderId}
           />
         </main>
 

@@ -11,6 +11,7 @@ type FolderCardProps = {
   compact?: boolean;
   isDragging?: boolean;
   isDropTarget?: boolean;
+  isRemoving?: boolean;
   onFolderDragStart?: (folder: BookmarksFolder) => void;
   onFolderDragEnd?: () => void;
   onDropBookmark?: (folder: BookmarksFolder) => void;
@@ -25,6 +26,7 @@ export function FolderCard({
   compact = false,
   isDragging = false,
   isDropTarget = false,
+  isRemoving = false,
   onFolderDragStart,
   onFolderDragEnd,
   onDropBookmark,
@@ -41,7 +43,7 @@ export function FolderCard({
     <div
       role="button"
       tabIndex={0}
-      className={`folder-card${compact ? " is-compact" : ""}${isDragging ? " is-dragging" : ""}${isDropTarget ? " is-drop-target" : ""}`}
+      className={`folder-card${compact ? " is-compact" : ""}${isDragging ? " is-dragging" : ""}${isDropTarget ? " is-drop-target" : ""}${isRemoving ? " is-removing" : ""}`}
       data-folder-id={folder.id}
       draggable={Boolean(onFolderDragStart)}
       onClick={(event) => {
