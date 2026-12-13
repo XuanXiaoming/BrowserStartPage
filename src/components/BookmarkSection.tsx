@@ -28,6 +28,7 @@ interface BookmarkSectionProps {
   onMoveToFolder: (bookmarkId: string, folderId: string) => void;
   onCreateFolder: (dragId: string, targetId: string) => Promise<string | null>;
   onMoveOutOfFolder: (item: Bookmark, folder: BookmarksFolder) => void;
+  onMoveFolderOutOfFolder: (folder: BookmarksFolder, parentFolder: BookmarksFolder) => void;
   onRenameFolder: (folder: BookmarksFolder, name: string) => void;
   removingFolderId: string | null;
 }
@@ -62,6 +63,7 @@ export function BookmarkSection({
   onMoveToFolder,
   onCreateFolder,
   onMoveOutOfFolder,
+  onMoveFolderOutOfFolder,
   onRenameFolder,
   removingFolderId,
 }: BookmarkSectionProps) {
@@ -91,6 +93,7 @@ export function BookmarkSection({
   foldersRef.current = folders;
   const removalRects = useRef<Map<string, DOMRect> | null>(null);
   const panelExitTimer = useRef<number | null>(null);
+  const panelFolderExitTimer = useRef<number | null>(null);
   const hoverTimer = useRef<number | null>(null);
   const hoverTarget = useRef<string | null>(null);
   const flipRects = useRef<Map<string, DOMRect> | null>(null);
@@ -128,6 +131,8 @@ export function BookmarkSection({
     document.body.classList.remove("is-dragging");
     if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
     if (bornTimer.current !== null) window.clearTimeout(bornTimer.current);
+    if (panelExitTimer.current !== null) window.clearTimeout(panelExitTimer.current);
+    if (panelFolderExitTimer.current !== null) window.clearTimeout(panelFolderExitTimer.current);
   }, []);
 
   // 删除文件夹时先记录所有卡片的位置，等 Chrome 真正移除后用 FLIP
@@ -551,15 +556,39 @@ export function BookmarkSection({
       window.clearTimeout(panelExitTimer.current);
       panelExitTimer.current = null;
     }
+    if (panelFolderExitTimer.current !== null) {
+      window.clearTimeout(panelFolderExitTimer.current);
+      panelFolderExitTimer.current = null;
+    }
   };
 
-  // 把文件夹里的书签拖到弹层外并停留 1.5s：关闭弹层，书签回到父级列表。
+  // 把文件夹里的书签/子文件夹拖到弹层外并停留 1.5s：
+  // 关闭弹层，书签回到父级；子文件夹整体移到当前文件夹的父级。
   const handlePanelDragLeave = (event: DragEvent<HTMLDivElement>) => {
     const sourceId = folderDragRef.current;
     const folder = openFolder;
-    if (!sourceId || !folder) return;
+    const childFolder = folderCardDragId
+      ? folders.find((entry) => entry.id === folderCardDragId) ?? null
+      : null;
+    if (!folder || (!sourceId && !childFolder)) return;
     if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
     clearPanelExitTimer();
+
+    if (childFolder) {
+      panelFolderExitTimer.current = window.setTimeout(() => {
+        panelFolderExitTimer.current = null;
+        clearHoverFolder();
+        setOpenFolderId(null);
+        setFolderCardDragId(null);
+        setFolderHoverId(null);
+        onFolderDragStateChange(null);
+        setDraggingCursor(false);
+        beginSettle();
+        onMoveFolderOutOfFolder(childFolder, folder);
+      }, 1500);
+      return;
+    }
+
     panelExitTimer.current = window.setTimeout(() => {
       panelExitTimer.current = null;
       const item = bookmarks.find((bookmark) => bookmark.id === sourceId);
@@ -603,6 +632,7 @@ export function BookmarkSection({
   };
 
   const handleFolderCardDragEnd = () => {
+    clearPanelExitTimer();
     setFolderCardDragId(null);
     setFolderHoverId(null);
     setDraggingCursor(false);

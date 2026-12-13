@@ -18,6 +18,7 @@ import {
   deleteFolder as deleteChromeFolder,
   moveBookmark as moveChromeBookmark,
   moveBookmarkToFolder as moveChromeBookmarkToFolder,
+  moveFolder as moveChromeFolder,
   renameFolder as renameChromeFolder,
   rootChromeId,
   updateBookmark as updateChromeBookmark,
@@ -448,6 +449,22 @@ export function StartPage() {
     [retry, showToast],
   );
 
+  const moveFolderOutOfFolder = useCallback(
+    async (folder: BookmarksFolder, parentFolder: BookmarksFolder) => {
+      if (!folder.chromeId) return;
+      const parentChromeId = parentFolder.parentId ?? rootChromeId(parentFolder.groupId);
+      if (!parentChromeId) return;
+      try {
+        await moveChromeFolder(folder.chromeId, parentChromeId);
+        showToast(`已将「${folder.name}」移出「${parentFolder.name}」`);
+        retry();
+      } catch (caught) {
+        showToast(caught instanceof Error ? caught.message : "移出文件夹失败");
+      }
+    },
+    [retry, showToast],
+  );
+
   const createFolderFromBookmarks = useCallback(
     async (dragId: string, targetId: string) => {
       const dragged = bookmarks.find((entry) => entry.id === dragId);
@@ -541,6 +558,7 @@ export function StartPage() {
             onMoveToFolder={moveToFolder}
             onCreateFolder={createFolderFromBookmarks}
             onMoveOutOfFolder={moveOutOfFolder}
+            onMoveFolderOutOfFolder={moveFolderOutOfFolder}
             onRenameFolder={renameFolder}
             removingFolderId={removingFolderId}
           />

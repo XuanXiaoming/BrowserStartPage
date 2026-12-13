@@ -263,6 +263,15 @@ export async function moveBookmarkToFolder(chromeId: string, parentChromeId: str
   }
 }
 
+export async function moveFolder(chromeId: string, parentChromeId: string): Promise<void> {
+  if (!hasChromeBookmarks()) throw new BookmarksApiError("当前环境没有 chrome.bookmarks 权限。");
+  try {
+    await chrome.bookmarks.move(chromeId, { parentId: parentChromeId });
+  } catch (cause) {
+    throw new BookmarksApiError(cause instanceof Error ? cause.message : "移动 Chrome 文件夹失败。");
+  }
+}
+
 export async function deleteFolder(chromeId: string): Promise<void> {
   if (!hasChromeBookmarks()) throw new BookmarksApiError("当前环境没有 chrome.bookmarks 权限。");
   try {
