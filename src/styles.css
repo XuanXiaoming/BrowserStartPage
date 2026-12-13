@@ -1123,35 +1123,6 @@
       font-size: 11.5px;
     }
 
-    .sync-status {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-    .sync-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--muted);
-      transition: background-color 0.3s ease, box-shadow 0.3s ease;
-    }
-    .sync-status[data-state="live"] .sync-dot {
-      background: var(--ok);
-      box-shadow: 0 0 0 3px var(--ok-soft);
-    }
-    .sync-status[data-state="loading"] .sync-dot {
-      background: var(--accent-solid);
-      box-shadow: 0 0 0 3px var(--accent-soft);
-      animation: pulse 1.4s ease-in-out infinite;
-    }
-    .sync-status[data-state="error"] { color: var(--danger); }
-    .sync-status[data-state="error"] .sync-dot {
-      background: var(--danger);
-      box-shadow: 0 0 0 3px var(--danger-soft);
-    }
-
     .toast {
       position: fixed;
       top: 88px;

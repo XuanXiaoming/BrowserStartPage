@@ -55,7 +55,7 @@ type DeleteTarget =
   | { kind: "folder"; folder: BookmarksFolder };
 
 export function StartPage() {
-  const { snapshot, error, loading, connected, retry } = useChromeBookmarks();
+  const { snapshot, error, loading, retry } = useChromeBookmarks();
   const [edits, setEdits] = useState<Record<string, BookmarkEdit>>({});
   const [order, setOrder] = useState<string[]>([]);
   const [pinned, setPinned] = useState<Set<string>>(new Set());
@@ -512,8 +512,6 @@ export function StartPage() {
         minute: "2-digit",
       })
     : "--:--";
-  const syncState = error ? "error" : connected ? "live" : loading ? "loading" : "idle";
-  const syncLabel = error ? "同步中断" : connected ? "实时同步" : loading ? "正在连接" : "轮询同步";
 
   return (
     <>
@@ -566,20 +564,14 @@ export function StartPage() {
 
         <footer className="footer">
           <span>
-            共 <span id="totalCount">{snapshot?.count ?? 0}</span> 个 Chrome 书签
+            共 <span id="totalCount">{snapshot?.count ?? 0}</span> 个书签
             {snapshot ? (
               <>
-                {" "}· {snapshot.profile} · 更新于 {updatedAt}
-                {snapshot.skipped > 0 ? ` · 已忽略 ${snapshot.skipped} 个非网页书签` : ""}
+                {" "}· 更新于 {updatedAt}
               </>
             ) : (
               " · 正在读取…"
             )}
-          </span>
-          <span className="sync-status" data-state={syncState} role="status" aria-live="polite">
-            <span className="sync-dot" aria-hidden="true" />
-            {syncLabel}
-            {snapshot?.stale ? " · 上次数据" : ""}
           </span>
         </footer>
       </div>
