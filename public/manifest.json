@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "书签索引",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "把 Chrome 书签变成轻量的新标签页：文件夹、拖动排序、置顶和本地 favicon。",
   "permissions": ["bookmarks", "favicon"],
   "chrome_url_overrides": {

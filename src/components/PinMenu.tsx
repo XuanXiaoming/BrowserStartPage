@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { MAX_CUSTOM_PINS, type Bookmark } from "@/lib/bookmarks";
+import { MAX_CUSTOM_PINS, MAX_PINNED, type Bookmark } from "@/lib/bookmarks";
 import { linkLabel, normalizeUrl } from "@/lib/utils";
 import { useOpenTransition } from "@/hooks/useOpenTransition";
 import { classNames } from "@/lib/utils";
@@ -36,6 +36,9 @@ export function PinMenu({
   const [newUrl, setNewUrl] = useState("");
   const [addError, setAddError] = useState("");
   const total = pinnedIds.length + customPins.length;
+  const atPinLimit = total >= MAX_PINNED;
+  const customFull = customPins.length >= MAX_CUSTOM_PINS;
+  const addDisabled = atPinLimit || customFull;
   const previousCount = useRef(total);
 
   // 置顶数量变化时让数字弹一下（原页面是给 .bm-count 加 is-bump）。
@@ -144,7 +147,11 @@ export function PinMenu({
       urlInputRef.current?.focus();
       return;
     }
-    if (customPins.length >= MAX_CUSTOM_PINS) {
+    if (atPinLimit) {
+      setAddError(`置顶最多 ${MAX_PINNED} 个；请先取消一个置顶`);
+      return;
+    }
+    if (customFull) {
       setAddError(`自定义置顶最多 ${MAX_CUSTOM_PINS} 个`);
       return;
     }
@@ -326,11 +333,13 @@ export function PinMenu({
           <button
             type="button"
             className="bm-add"
-            disabled={customPins.length >= MAX_CUSTOM_PINS}
+            disabled={addDisabled}
             title={
-              customPins.length >= MAX_CUSTOM_PINS
-                ? `自定义置顶已满 ${MAX_CUSTOM_PINS} 个`
-                : "添加自定义置顶网页"
+              atPinLimit
+                ? `置顶已满 ${MAX_PINNED} 个，先取消一个`
+                : customFull
+                  ? `自定义置顶已满 ${MAX_CUSTOM_PINS} 个`
+                  : "添加自定义置顶网页"
             }
             onClick={() => {
               setAdding(true);
@@ -339,9 +348,11 @@ export function PinMenu({
           >
             <PlusIcon size={16} />
             <span>
-              {customPins.length >= MAX_CUSTOM_PINS
-                ? `自定义已满（${MAX_CUSTOM_PINS}）`
-                : "添加网页"}
+              {atPinLimit
+                ? `置顶已满（${MAX_PINNED}）`
+                : customFull
+                  ? `自定义已满（${MAX_CUSTOM_PINS}）`
+                  : "添加网页"}
             </span>
           </button>
         )}

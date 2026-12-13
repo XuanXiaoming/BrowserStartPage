@@ -308,8 +308,12 @@
       text-overflow: ellipsis;
     }
     .bm-name > .bm-name-inner { display: inline-block; white-space: nowrap; }
-    .bm-name.is-marquee { text-overflow: clip; }
-    .bm-name.is-marquee > .bm-name-inner {
+    .bm-name.is-marquee { text-overflow: ellipsis; }
+    .bm-name.is-marquee > .bm-name-inner { display: inline-block; }
+    .bm-item:hover .bm-name.is-marquee,
+    .bm-item:has(:focus-visible) .bm-name.is-marquee { text-overflow: clip; }
+    .bm-item:hover .bm-name.is-marquee > .bm-name-inner,
+    .bm-item:has(:focus-visible) .bm-name.is-marquee > .bm-name-inner {
       animation: bm-marquee var(--marquee-dur, 6.5s) ease-in-out infinite;
       will-change: transform;
     }
@@ -829,7 +833,7 @@
           z-index 0s;
       }
       .card:hover .card-actions,
-      .card:focus-within .card-actions {
+      .card:has(:focus-visible) .card-actions {
         width: 48px;
         margin-left: 6px;
         opacity: 1;
@@ -837,7 +841,7 @@
       }
       .card:hover .mono { transform: scale(1.06); }
     }
-    .card:focus-within { z-index: 30; width: calc(100% + 64px); }
+    .card:has(:focus-visible) { z-index: 30; width: calc(100% + 64px); }
 
     .card-main {
       display: flex;
@@ -1238,7 +1242,7 @@
       .engine-btn { height: calc(100% - 8px); }
       .card,
       .card:hover,
-      .card:focus-within,
+      .card:has(:focus-visible),
       .card.is-editing {
         width: 100%;
         transform: none;
@@ -1246,7 +1250,7 @@
       }
       .card-actions,
       .card:hover .card-actions,
-      .card:focus-within .card-actions,
+      .card:has(:focus-visible) .card-actions,
       .card.is-editing .card-actions {
         position: absolute;
         right: 6px;
@@ -1799,7 +1803,7 @@
       box-shadow: 0 1px 2px var(--shadow-color);
     }
     .grid[data-dragging="true"] .card:hover .card-actions,
-    .grid[data-dragging="true"] .card:focus-within .card-actions {
+    .grid[data-dragging="true"] .card:has(:focus-visible) .card-actions {
       width: 0;
       margin-left: 0;
       opacity: 0;
@@ -1828,7 +1832,7 @@
       transform: none;
     }
     .folder-panel-grid[data-dragging="true"] .card:hover .card-actions,
-    .folder-panel-grid[data-dragging="true"] .card:focus-within .card-actions {
+    .folder-panel-grid[data-dragging="true"] .card:has(:focus-visible) .card-actions {
       width: 0;
       margin-left: 0;
       opacity: 0;

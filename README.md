@@ -33,8 +33,8 @@ npm run package
 
 生成：
 
-- `release/bookmark-start-page-extension-v1.0.1.crx`
-- `release/bookmark-start-page-extension-v1.0.1.zip`
+- `release/bookmark-start-page-extension-v1.0.2.crx`
+- `release/bookmark-start-page-extension-v1.0.2.zip`
 
 `.keys/extension.pem` 是打包私钥，第一次打包自动生成；保留它才能保持同一个扩展 ID，不要提交到 Git、也不要删除。
 
@@ -53,8 +53,8 @@ npm run package
 
 ## 交互
 
-- **置顶下拉**：默认 10 个置顶书签；最下面「添加网页」可新增自定义置顶，最多 5 个；未保存/取消不会加入。
-- **置顶/取消置顶**：卡片 hover 后的图钉按钮；置顶超过 10 个时提示替换。
+- **置顶下拉**：最多 10 个（Chrome 置顶 + 自定义置顶共享名额，自定义最多 5 个）；未保存/取消不会加入。
+- **置顶/取消置顶**：卡片 hover 后的图钉按钮；总数达到 10 个时提示先取消一个；只有鼠标悬浮在置顶项上时才滚动长名称。
 - **默认分类**：左侧「默认 …」下拉选择每次打开时进入的根书签目录（书签栏 / 其他书签 / 移动设备书签）；右侧 tab 只临时切换，不改变默认值。
 - **文件夹**：卡片显示 Chrome 文件夹和数量，点击打开弹层；弹层里的书签支持 hover 放大、编辑、置顶、拖动排序，也可以拖到垃圾桶删除。
 - **拖动排序**：主页面和文件夹弹层内都可以把卡片拖到另一张卡片前/后；占位动画和插入位置持久化到 Chrome。

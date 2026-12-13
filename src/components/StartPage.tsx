@@ -100,7 +100,8 @@ export function StartPage() {
     if (!snapshot || snapshot.items.length === 0 || !customReady || pinsInitialized.current) return;
     pinsInitialized.current = true;
     const validIds = new Set(snapshot.items.map((item) => item.id));
-    const capacity = MAX_PINNED;
+    // 自定义置顶与 Chrome 书签共享 10 个名额，首次自动置顶也要扣掉自定义占用。
+    const capacity = Math.max(0, MAX_PINNED - customPins.length);
     const stored = loadPinned();
     let next = Array.from(stored)
       .filter((id) => validIds.has(id))
@@ -185,8 +186,8 @@ export function StartPage() {
       writeStore(STORE_PINS, JSON.stringify(Array.from(next)));
       return;
     }
-    if (pinned.size >= MAX_PINNED) {
-      showToast(`置顶最多 ${MAX_PINNED} 个，先取消一个再添加`);
+    if (pinned.size + customPins.length >= MAX_PINNED) {
+      showToast(`置顶最多 ${MAX_PINNED} 个（含自定义），先取消一个再添加`);
       return;
     }
     const next = new Set(pinned);
@@ -199,6 +200,10 @@ export function StartPage() {
     const normalized = normalizeUrl(url);
     const trimmed = name.trim();
     if (!normalized) return false;
+    if (pinned.size + customPins.length >= MAX_PINNED) {
+      showToast(`置顶最多 ${MAX_PINNED} 个（含自定义），先取消一个再添加`);
+      return false;
+    }
     if (customPins.length >= MAX_CUSTOM_PINS) {
       showToast(`自定义置顶最多 ${MAX_CUSTOM_PINS} 个`);
       return false;
