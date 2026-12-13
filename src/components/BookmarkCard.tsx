@@ -47,18 +47,21 @@ function rememberIcon(url: string, image: HTMLImageElement) {
 export function CardIcon({ item }: { item: Bookmark }) {
   const sources = faviconSources(item.url);
   const [sourceIndex, setSourceIndex] = useState(0);
-  const [loaded, setLoaded] = useState(false);
+  const [cachedSrc, setCachedSrc] = useState<string | null>(() => iconCache.get(item.url) ?? null);
+  const [loaded, setLoaded] = useState(() => Boolean(iconCache.get(item.url)));
   const [weakIndex, setWeakIndex] = useState<number | null>(null);
   const [acceptWeak, setAcceptWeak] = useState(false);
-  const [cachedSrc, setCachedSrc] = useState<string | null>(() => iconCache.get(item.url) ?? null);
   const source = cachedSrc ?? sources[sourceIndex] ?? "";
 
   useEffect(() => {
     setSourceIndex(0);
-    setLoaded(false);
     setWeakIndex(null);
     setAcceptWeak(false);
-    setCachedSrc(iconCache.get(item.url) ?? null);
+    const cached = iconCache.get(item.url) ?? null;
+    setCachedSrc(cached);
+    // data URL 可能在 React 绑定 onLoad 之前就已经解码完成，
+    // 直接按缓存命中标记，避免 img 已显示但卡片仍是字母占位。
+    setLoaded(Boolean(cached));
   }, [item.url]);
 
   // 第三方 favicon 偶尔会挂起且不触发 onError；每个源最多等 1.5s。
