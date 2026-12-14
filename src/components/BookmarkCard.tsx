@@ -45,23 +45,57 @@ function rememberIcon(cacheKey: string, image: HTMLImageElement) {
   }
 }
 
+function iconSignature(image: HTMLImageElement): string | null {
+  try {
+    const canvas = document.createElement("canvas");
+    const size = 32;
+    canvas.width = size;
+    canvas.height = size;
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    context.drawImage(image, 0, 0, size, size);
+    return canvas.toDataURL("image/png");
+  } catch {
+    return null;
+  }
+}
+
+// Chrome 对没有 favicon 缓存的网页会返回一张 32px 的默认地球图。
+// 它和真实 32px 图标尺寸相同，必须按内容比对，不能只看尺寸。
+let chromeDefaultIcon: Promise<string | null> | null = null;
+
+function getChromeDefaultIcon(): Promise<string | null> {
+  if (typeof chrome === "undefined" || !chrome.runtime?.id) return Promise.resolve(null);
+  if (!chromeDefaultIcon) {
+    chromeDefaultIcon = new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve(iconSignature(image));
+      image.onerror = () => resolve(null);
+      image.src = `${chrome.runtime.getURL("_favicon/")}?pageUrl=${encodeURIComponent(
+        "https://od-start-page-default-icon.invalid/",
+      )}&size=48`;
+    });
+  }
+  return chromeDefaultIcon;
+}
+
 export function CardIcon({
   item,
-  preferExternal = false,
   eager = false,
 }: {
   item: Bookmark;
-  preferExternal?: boolean;
   eager?: boolean;
 }) {
-  const sources = faviconSources(item.url, preferExternal);
-  const cacheKey = `${preferExternal ? "external" : "chrome"}:${item.url}`;
+  const sources = faviconSources(item.url);
+  const cacheKey = item.url;
   const [sourceIndex, setSourceIndex] = useState(0);
   const [cachedSrc, setCachedSrc] = useState<string | null>(() => iconCache.get(cacheKey) ?? null);
   const [loaded, setLoaded] = useState(() => Boolean(iconCache.get(cacheKey)));
   const [weakIndex, setWeakIndex] = useState<number | null>(null);
   const [acceptWeak, setAcceptWeak] = useState(false);
   const source = cachedSrc ?? sources[sourceIndex] ?? "";
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
 
   useEffect(() => {
     setSourceIndex(0);
@@ -105,17 +139,25 @@ export function CardIcon({
           loading={eager ? "eager" : "lazy"}
           decoding="async"
           referrerPolicy="no-referrer"
-          onLoad={(event) => {
+          onLoad={async (event) => {
             const image = event.currentTarget;
+            const currentSource = source;
+            const isChromeFavicon = currentSource.includes("/_favicon/");
+            if (isChromeFavicon) {
+              const [defaultIcon, currentIcon] = await Promise.all([
+                getChromeDefaultIcon(),
+                Promise.resolve(iconSignature(image)),
+              ]);
+              if (sourceRef.current !== currentSource) return;
+              if (defaultIcon && currentIcon === defaultIcon) {
+                iconCache.delete(cacheKey);
+                setLoaded(false);
+                setSourceIndex(sources.length);
+                return;
+              }
+            }
             if (!cachedSrc) rememberIcon(cacheKey, image);
-            // Chrome 的 _favicon 对没有图标的网页会返回 32px 的默认地球，
-            // 不能把它当成真实网站 logo；继续尝试后面的公共 favicon 服务。
-            const isChromeFavicon = source.includes("/_favicon/");
-            const isTooSmall = isChromeFavicon
-              ? image.naturalWidth <= 32
-              : image.naturalWidth < 32;
-            // 先记住弱图标，若后面没有更好的再回退使用；始终保留最后一个
-            // 真实候选，避免回退到最先失败的默认地球。
+            const isTooSmall = isChromeFavicon ? false : image.naturalWidth < 32;
             if (!isTooSmall || acceptWeak || sourceIndex >= sources.length - 1) {
               setLoaded(true);
             } else {
