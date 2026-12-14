@@ -8,6 +8,7 @@ export const STORE_EDITS = "od-start-edits";
 export const STORE_DEFAULT = "od-start-default-cat";
 export const STORE_ORDER = "od-start-order";
 export const STORE_CUSTOM = "od-start-custom-pins";
+export const STORE_DELETE_CONFIRM = "od-start-delete-confirm";
 
 export function readStore(key: string): string | null {
   try {
@@ -141,3 +142,7 @@ export function saveCustomPins(pins: Bookmark[]): void {
   writeStore(STORE_CUSTOM, JSON.stringify(pins.slice(0, MAX_CUSTOM_PINS)));
 }
 
+/** 删除前的二次确认默认开启；只有用户明确关闭时才写 "0"。 */
+export function loadDeleteConfirm(): boolean {
+  return readStore(STORE_DELETE_CONFIRM) !== "0";
+}

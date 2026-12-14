@@ -27,12 +27,14 @@ import {
 import {
   loadCategory,
   loadCustomPins,
+  loadDeleteConfirm,
   loadEdits,
   loadOrder,
   loadPinned,
   readStore,
   saveCustomPins,
   STORE_DEFAULT,
+  STORE_DELETE_CONFIRM,
   STORE_EDITS,
   STORE_ORDER,
   STORE_PINS,
@@ -72,11 +74,17 @@ export function StartPage() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [confirmDeleteEnabled, setConfirmDeleteEnabled] = useState(true);
   const [removingFolderId, setRemovingFolderId] = useState<string | null>(null);
   const [toastText, setToastText] = useState("");
   const [toastVisible, setToastVisible] = useState(false);
   const toastTimer = useRef<number | null>(null);
   const pendingMove = useRef<{ dragId: string; targetId: string; before: boolean } | null>(null);
+  const deleteRequestRef = useRef(false);
+
+  useEffect(() => {
+    setConfirmDeleteEnabled(loadDeleteConfirm());
+  }, []);
 
   const bookmarks = useMemo(
     () => applyEdits(decorateBookmarks(snapshot?.items ?? []), edits),
@@ -243,13 +251,12 @@ export function StartPage() {
     showToast("已移除自定义置顶");
   };
 
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
+  const performDelete = async (target: DeleteTarget, fromModal: boolean) => {
     setDeleting(true);
     setDeleteError("");
     try {
-      if (deleteTarget.kind === "folder") {
-        const folder = deleteTarget.folder;
+      if (target.kind === "folder") {
+        const folder = target.folder;
         // 先收起确认框，让文件夹的“收拢”动画可见，再真正删除 Chrome 数据。
         setDeleteTarget(null);
         setRemovingFolderId(folder.id);
@@ -264,16 +271,18 @@ export function StartPage() {
         return;
       }
 
-      const target = deleteTarget.item;
-      if (!target.chromeId) {
-        setDeleteError("这件书签没有对应的 Chrome 记录，无法删除。");
+      const item = target.item;
+      if (!item.chromeId) {
+        const message = "这件书签没有对应的 Chrome 记录，无法删除。";
+        setDeleteError(message);
+        if (!fromModal) showToast(message);
         return;
       }
-      await deleteChromeBookmark(target.chromeId);
+      await deleteChromeBookmark(item.chromeId);
       setPinned((previous) => {
-        if (!previous.has(target.id)) return previous;
+        if (!previous.has(item.id)) return previous;
         const next = new Set(previous);
-        next.delete(target.id);
+        next.delete(item.id);
         writeStore(STORE_PINS, JSON.stringify(Array.from(next)));
         return next;
       });
@@ -281,10 +290,27 @@ export function StartPage() {
       showToast("已从 Chrome 书签中删除");
       retry();
     } catch (caught) {
-      setDeleteError(caught instanceof Error ? caught.message : "删除失败，请稍后重试。");
+      const message = caught instanceof Error ? caught.message : "删除失败，请稍后重试。";
+      setDeleteError(message);
+      showToast(message);
     } finally {
       setDeleting(false);
     }
+  };
+
+  const requestDelete = (target: DeleteTarget) => {
+    deleteRequestRef.current = true;
+    setDeleteError("");
+    if (!confirmDeleteEnabled) {
+      void performDelete(target, false);
+      return;
+    }
+    setDeleteTarget(target);
+  };
+
+  const confirmDelete = () => {
+    if (!deleteTarget || deleting) return;
+    void performDelete(deleteTarget, true);
   };
 
   useEffect(() => {
@@ -376,7 +402,10 @@ export function StartPage() {
   const handleDragStateChange = useCallback(
     (item: Bookmark | null) => {
       setDragItem(item);
-      if (item) return;
+      if (item) {
+        deleteRequestRef.current = false;
+        return;
+      }
       const pending = pendingMove.current;
       pendingMove.current = null;
       if (!pending) return;
@@ -447,6 +476,27 @@ export function StartPage() {
       }
     },
     [retry, showToast],
+  );
+
+  const dropOutOfFolder = useCallback(
+    (item: Bookmark, folder: BookmarksFolder) => {
+      if (deleteRequestRef.current) {
+        deleteRequestRef.current = false;
+        pendingMove.current = null;
+        return;
+      }
+      const pending = pendingMove.current;
+      pendingMove.current = null;
+      setDragItem(null);
+      if (pending) {
+        void commitMove(pending).catch((caught) => {
+          showToast(caught instanceof Error ? caught.message : "Chrome 书签位置保存失败");
+        });
+        return;
+      }
+      void moveOutOfFolder(item, folder);
+    },
+    [commitMove, moveOutOfFolder, showToast],
   );
 
   const moveFolderOutOfFolder = useCallback(
@@ -552,10 +602,13 @@ export function StartPage() {
             onSave={saveEdit}
             onMove={moveBookmark}
             onDragStateChange={handleDragStateChange}
-            onFolderDragStateChange={setDragFolder}
+            onFolderDragStateChange={(folder) => {
+              if (folder) deleteRequestRef.current = false;
+              setDragFolder(folder);
+            }}
             onMoveToFolder={moveToFolder}
             onCreateFolder={createFolderFromBookmarks}
-            onMoveOutOfFolder={moveOutOfFolder}
+            onDropOutOfFolder={dropOutOfFolder}
             onMoveFolderOutOfFolder={moveFolderOutOfFolder}
             onRenameFolder={renameFolder}
             removingFolderId={removingFolderId}
@@ -573,6 +626,22 @@ export function StartPage() {
               " · 正在读取…"
             )}
           </span>
+          <label className="footer-confirm" title="删除书签或文件夹前先弹出确认">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={confirmDeleteEnabled}
+              onChange={(event) => {
+                const next = event.target.checked;
+                setConfirmDeleteEnabled(next);
+                writeStore(STORE_DELETE_CONFIRM, next ? "1" : "0");
+              }}
+            />
+            <span className="footer-confirm-track" aria-hidden="true">
+              <span />
+            </span>
+            <span>删除确认</span>
+          </label>
         </footer>
       </div>
       <DeleteDropZone
@@ -580,12 +649,8 @@ export function StartPage() {
         itemName={dragFolder?.name ?? dragItem?.name}
         kind={dragFolder ? "folder" : "bookmark"}
         onRequestDelete={() => {
-          setDeleteError("");
-          if (dragFolder) {
-            setDeleteTarget({ kind: "folder", folder: dragFolder });
-          } else if (dragItem) {
-            setDeleteTarget({ kind: "bookmark", item: dragItem });
-          }
+          if (dragFolder) requestDelete({ kind: "folder", folder: dragFolder });
+          else if (dragItem) requestDelete({ kind: "bookmark", item: dragItem });
         }}
       />
       {deleteTarget && typeof document !== "undefined"

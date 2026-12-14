@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MAX_CUSTOM_PINS, MAX_PINNED, type Bookmark } from "@/lib/bookmarks";
 import { linkLabel, normalizeUrl } from "@/lib/utils";
 import { useOpenTransition } from "@/hooks/useOpenTransition";
 import { classNames } from "@/lib/utils";
 import { CheckIcon, ChevronDown, PinIcon, PlusIcon, XIcon } from "./icons";
+import { CardIcon } from "./BookmarkCard";
 
 interface PinMenuProps {
   bookmarks: Bookmark[];
@@ -176,9 +177,7 @@ export function PinMenu({
         rel="noopener noreferrer"
         title={`${item.name} · ${linkLabel(item.url)}`}
       >
-        <span className="bm-mono" style={{ "--h": item.hue } as CSSProperties} aria-hidden="true">
-          {item.mark}
-        </span>
+        <CardIcon item={item} />
         <span className="bm-text">
           <span className="bm-name">
             <span className="bm-name-inner">{item.name}</span>

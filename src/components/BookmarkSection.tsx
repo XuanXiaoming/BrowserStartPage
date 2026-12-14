@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from "react-dom";
 import type { Bookmark } from "@/lib/bookmarks";
 import type { BookmarksFolder, BookmarksGroup } from "@/lib/api";
+import { classNames } from "@/lib/utils";
 import { BookmarkCard } from "./BookmarkCard";
 import { DefaultPicker, type CategoryOption } from "./DefaultPicker";
 import { FolderCard } from "./FolderCard";
@@ -27,7 +28,7 @@ interface BookmarkSectionProps {
   onFolderDragStateChange: (folder: BookmarksFolder | null) => void;
   onMoveToFolder: (bookmarkId: string, folderId: string) => void;
   onCreateFolder: (dragId: string, targetId: string) => Promise<string | null>;
-  onMoveOutOfFolder: (item: Bookmark, folder: BookmarksFolder) => void;
+  onDropOutOfFolder: (item: Bookmark, folder: BookmarksFolder) => void;
   onMoveFolderOutOfFolder: (folder: BookmarksFolder, parentFolder: BookmarksFolder) => void;
   onRenameFolder: (folder: BookmarksFolder, name: string) => void;
   removingFolderId: string | null;
@@ -62,7 +63,7 @@ export function BookmarkSection({
   onFolderDragStateChange,
   onMoveToFolder,
   onCreateFolder,
-  onMoveOutOfFolder,
+  onDropOutOfFolder,
   onMoveFolderOutOfFolder,
   onRenameFolder,
   removingFolderId,
@@ -82,9 +83,10 @@ export function BookmarkSection({
   const [mergingIds, setMergingIds] = useState<string[]>([]);
   const [mergeOffsets, setMergeOffsets] = useState<Record<string, { x: number; y: number }>>({});
   const [bornOffset, setBornOffset] = useState<{ x: number; y: number } | null>(null);
-  const [arrivingId, setArrivingId] = useState<string | null>(null);
   const [bornFolderId, setBornFolderId] = useState<string | null>(null);
   const [settling, setSettling] = useState(false);
+  const [panelDragOut, setPanelDragOut] = useState(false);
+  const [dragOutPreview, setDragOutPreview] = useState<Bookmark | null>(null);
   const mergingRef = useRef(false);
   const settleTimer = useRef<number | null>(null);
   const bornTimer = useRef<number | null>(null);
@@ -101,6 +103,7 @@ export function BookmarkSection({
   const folderFlipRects = useRef<Map<string, DOMRect> | null>(null);
   const folderFlipAnimations = useRef<Animation[]>([]);
   const folderDragRef = useRef<string | null>(null);
+  const dragOutRef = useRef<{ item: Bookmark; folder: BookmarksFolder } | null>(null);
 
   // 拖动完成时鼠标可能仍按着；短暂屏蔽悬停放大，并清掉 grabbing 光标，
   // 避免操作已经结束、界面却还像在拖动。
@@ -191,9 +194,15 @@ export function BookmarkSection({
   const rootFolders = folders.filter(
     (folder) => folder.root === activeRoot && !folder.parentId,
   );
-  const directBookmarks = bookmarks.filter(
-    (item) => item.root === activeRoot && !item.folderId,
-  );
+  const directBookmarks = bookmarks
+    .filter(
+      (item) =>
+        (item.root === activeRoot && !item.folderId) ||
+        (dragOutPreview !== null && item.id === dragOutPreview.id),
+    )
+    .map((item) =>
+      dragOutPreview !== null && item.id === dragOutPreview.id ? dragOutPreview : item,
+    );
   const visibleCount = rootFolders.length + directBookmarks.length;
   const initialLoading = loading && bookmarks.length === 0;
   const blockingError = Boolean(error) && bookmarks.length === 0;
@@ -266,6 +275,9 @@ export function BookmarkSection({
       folderDragRef.current = null;
       setFolderDragId(null);
       setFolderDropTarget(null);
+      dragOutRef.current = null;
+      setPanelDragOut(false);
+      setDragOutPreview(null);
       if (panelExitTimer.current !== null) {
         window.clearTimeout(panelExitTimer.current);
         panelExitTimer.current = null;
@@ -494,8 +506,21 @@ export function BookmarkSection({
 
   const handleDragOver = (id: string, before: boolean) => {
     if (!dragId || dragId === id || mergingRef.current) return;
+    const dragOut = dragOutRef.current;
+    if (dragOut) {
+      // 预览卡片代表“拖出后暂时放在这里”的位置；松手前不创建文件夹。
+      setDragOutPreview((preview) =>
+        preview ?? {
+          ...dragOut.item,
+          folderId: undefined,
+          root: activeRoot,
+          group: current.id,
+          groupId: current.id,
+        },
+      );
+    }
     setDropTarget({ id, side: before ? "before" : "after" });
-    scheduleHoverFolder(dragId, id);
+    if (!dragOut) scheduleHoverFolder(dragId, id);
 
     const positions = new Map<string, DOMRect>();
     document.querySelectorAll<HTMLElement>("#grid .card").forEach((element) => {
@@ -507,10 +532,32 @@ export function BookmarkSection({
 
   const handleDragLeave = (id: string) => {
     if (hoverTarget.current === id) clearHoverFolder();
+    setDropTarget((current) => (current?.id === id ? null : current));
+  };
+
+  const finishDragOut = (): boolean => {
+    const dragOut = dragOutRef.current;
+    if (!dragOut) return false;
+    dragOutRef.current = null;
+    clearPanelExitTimer();
+    clearHoverFolder();
+    setOpenFolderId(null);
+    folderDragRef.current = null;
+    setFolderDragId(null);
+    setFolderDropTarget(null);
+    setDragId(null);
+    setDropTarget(null);
+    setPanelDragOut(false);
+    setDragOutPreview(null);
+    onDropOutOfFolder(dragOut.item, dragOut.folder);
+    setDraggingCursor(false);
+    beginSettle();
+    return true;
   };
 
   const handleDragEnd = () => {
     if (mergingRef.current) return;
+    if (finishDragOut()) return;
     clearHoverFolder();
     setDragId(null);
     setDropTarget(null);
@@ -523,6 +570,7 @@ export function BookmarkSection({
     setDraggingCursor(true);
     folderDragRef.current = id;
     setFolderDragId(id);
+    setDragId(id);
     setFolderDropTarget(null);
     onDragStateChange(bookmarks.find((item) => item.id === id) ?? null);
   };
@@ -543,10 +591,13 @@ export function BookmarkSection({
 
   const handleFolderDragEnd = () => {
     if (mergingRef.current) return;
+    if (finishDragOut()) return;
     clearHoverFolder();
     folderDragRef.current = null;
     setFolderDragId(null);
     setFolderDropTarget(null);
+    setDragId(null);
+    setDropTarget(null);
     onDragStateChange(null);
     setDraggingCursor(false);
   };
@@ -594,16 +645,10 @@ export function BookmarkSection({
       const item = bookmarks.find((bookmark) => bookmark.id === sourceId);
       if (!item) return;
       clearHoverFolder();
-      setOpenFolderId(null);
-      folderDragRef.current = null;
-      setFolderDragId(null);
-      setFolderDropTarget(null);
-      onDragStateChange(null);
-      setDraggingCursor(false);
-      beginSettle();
-      setArrivingId(item.id);
-      onMoveOutOfFolder(item, folder);
-      window.setTimeout(() => setArrivingId(null), 1200);
+      // 只隐藏弹层，不关闭它，也不写 Chrome：源卡片必须留在 DOM 中，
+      // 这样拖拽的 dragend 仍会正常触发。真正的落点在松手后才提交。
+      dragOutRef.current = { item, folder };
+      setPanelDragOut(true);
     }, 1500);
   };
 
@@ -615,6 +660,16 @@ export function BookmarkSection({
     if (!dragId) return;
     const sourceId = dragId;
     clearHoverFolder();
+    if (dragOutRef.current) {
+      dragOutRef.current = null;
+      clearPanelExitTimer();
+      setOpenFolderId(null);
+      setPanelDragOut(false);
+      setDragOutPreview(null);
+      folderDragRef.current = null;
+      setFolderDragId(null);
+      setFolderDropTarget(null);
+    }
     setDragId(null);
     setDropTarget(null);
     setFolderHoverId(null);
@@ -782,10 +837,10 @@ export function BookmarkSection({
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onDragEnd={handleDragEnd}
+                draggable={dragOutPreview?.id !== item.id}
                 isDragging={dragId === item.id}
                 isMerging={mergingIds.includes(item.id)}
                 mergeOffset={mergeOffsets[item.id]}
-                isArriving={arrivingId === item.id}
                 dropSide={dropTarget?.id === item.id ? dropTarget.side : null}
               />
             ))}
@@ -799,7 +854,7 @@ export function BookmarkSection({
       {openFolder && typeof document !== "undefined"
         ? createPortal(
             <div
-              className="folder-backdrop"
+              className={classNames("folder-backdrop", panelDragOut && "is-drag-out")}
               onMouseDown={(event) => {
                 if (event.target === event.currentTarget) setOpenFolderId(null);
               }}
