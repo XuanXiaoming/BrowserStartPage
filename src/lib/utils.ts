@@ -31,28 +31,32 @@ export function hostOf(url: string): string {
 }
 
 /**
- * 扩展环境只使用 Chrome 官方的 _favicon 接口：它直接复用浏览器自己的
- * favicon 缓存，不联网、不读 SQLite，和地址栏/tab 上的图标一致。
- * 普通浏览器 dev 预览没有该接口，才退回公共 favicon 服务。
+ * Chrome 的 _favicon 接口在没有缓存图标时会返回一张默认地球图，不能据此
+ * 判断网页真的没有 logo。置顶菜单只有少量条目，优先走公共 favicon 服务
+ * 保证收藏和自定义添加的网页都能拿到真实图标，最后再回退到 _favicon。
+ * 普通书签卡片仍优先使用本机 _favicon 缓存，避免大量外网请求。
  */
-export function faviconSources(rawUrl: string): string[] {
+export function faviconSources(rawUrl: string, preferExternal = false): string[] {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return [];
     const host = parsed.hostname.replace(/^www\./, "");
     const origin = parsed.origin;
 
-    if (typeof chrome !== "undefined" && chrome.runtime?.id && chrome.bookmarks) {
-      const pageUrl = encodeURIComponent(rawUrl);
-      return [`${chrome.runtime.getURL("_favicon/")}?pageUrl=${pageUrl}&size=48`];
-    }
-
-    return [
+    const external = [
       `https://favicon.im/${host}?larger=true`,
       `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`,
       `https://icons.duckduckgo.com/ip3/${host}.ico`,
       `${origin}/favicon.ico`,
     ];
+
+    if (typeof chrome !== "undefined" && chrome.runtime?.id && chrome.bookmarks) {
+      const pageUrl = encodeURIComponent(rawUrl);
+      const chromeIcon = `${chrome.runtime.getURL("_favicon/")}?pageUrl=${pageUrl}&size=48`;
+      return preferExternal ? [...external, chromeIcon] : [chromeIcon, ...external];
+    }
+
+    return external;
   } catch {
     return [];
   }

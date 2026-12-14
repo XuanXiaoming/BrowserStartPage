@@ -177,7 +177,7 @@ export function PinMenu({
         rel="noopener noreferrer"
         title={`${item.name} · ${linkLabel(item.url)}`}
       >
-        <CardIcon item={item} />
+        <CardIcon item={item} preferExternal eager />
         <span className="bm-text">
           <span className="bm-name">
             <span className="bm-name-inner">{item.name}</span>

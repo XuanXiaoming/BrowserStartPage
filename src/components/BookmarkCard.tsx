@@ -28,7 +28,7 @@ interface BookmarkCardProps {
 // data URL，重挂时直接命中，避免短暂退回字母占位。
 const iconCache = new Map<string, string>();
 
-function rememberIcon(url: string, image: HTMLImageElement) {
+function rememberIcon(cacheKey: string, image: HTMLImageElement) {
   try {
     if (!image.naturalWidth || !image.naturalHeight) return;
     const size = 64;
@@ -39,17 +39,26 @@ function rememberIcon(url: string, image: HTMLImageElement) {
     if (!context) return;
     context.drawImage(image, 0, 0, size, size);
     const data = canvas.toDataURL("image/png");
-    if (data && data.length < 200_000) iconCache.set(url, data);
+    if (data && data.length < 200_000) iconCache.set(cacheKey, data);
   } catch {
     // 第三方图标可能跨域污染 canvas；缓存失败时继续用原 <img>。
   }
 }
 
-export function CardIcon({ item }: { item: Bookmark }) {
-  const sources = faviconSources(item.url);
+export function CardIcon({
+  item,
+  preferExternal = false,
+  eager = false,
+}: {
+  item: Bookmark;
+  preferExternal?: boolean;
+  eager?: boolean;
+}) {
+  const sources = faviconSources(item.url, preferExternal);
+  const cacheKey = `${preferExternal ? "external" : "chrome"}:${item.url}`;
   const [sourceIndex, setSourceIndex] = useState(0);
-  const [cachedSrc, setCachedSrc] = useState<string | null>(() => iconCache.get(item.url) ?? null);
-  const [loaded, setLoaded] = useState(() => Boolean(iconCache.get(item.url)));
+  const [cachedSrc, setCachedSrc] = useState<string | null>(() => iconCache.get(cacheKey) ?? null);
+  const [loaded, setLoaded] = useState(() => Boolean(iconCache.get(cacheKey)));
   const [weakIndex, setWeakIndex] = useState<number | null>(null);
   const [acceptWeak, setAcceptWeak] = useState(false);
   const source = cachedSrc ?? sources[sourceIndex] ?? "";
@@ -58,12 +67,12 @@ export function CardIcon({ item }: { item: Bookmark }) {
     setSourceIndex(0);
     setWeakIndex(null);
     setAcceptWeak(false);
-    const cached = iconCache.get(item.url) ?? null;
+    const cached = iconCache.get(cacheKey) ?? null;
     setCachedSrc(cached);
     // data URL 可能在 React 绑定 onLoad 之前就已经解码完成，
     // 直接按缓存命中标记，避免 img 已显示但卡片仍是字母占位。
     setLoaded(Boolean(cached));
-  }, [item.url]);
+  }, [cacheKey, item.url]);
 
   // 第三方 favicon 偶尔会挂起且不触发 onError；每个源最多等 1.5s。
   useEffect(() => {
@@ -93,17 +102,24 @@ export function CardIcon({ item }: { item: Bookmark }) {
           className="site-favicon"
           src={source}
           alt=""
-          loading="lazy"
+          loading={eager ? "eager" : "lazy"}
           decoding="async"
           referrerPolicy="no-referrer"
           onLoad={(event) => {
             const image = event.currentTarget;
-            if (!cachedSrc) rememberIcon(item.url, image);
-            // 优先 32px 以上；先记住 16px 真实图标，若后面没有更好的再回退使用。
-            if (image.naturalWidth >= 32 || acceptWeak || sourceIndex >= sources.length - 1) {
+            if (!cachedSrc) rememberIcon(cacheKey, image);
+            // Chrome 的 _favicon 对没有图标的网页会返回 32px 的默认地球，
+            // 不能把它当成真实网站 logo；继续尝试后面的公共 favicon 服务。
+            const isChromeFavicon = source.includes("/_favicon/");
+            const isTooSmall = isChromeFavicon
+              ? image.naturalWidth <= 32
+              : image.naturalWidth < 32;
+            // 先记住弱图标，若后面没有更好的再回退使用；始终保留最后一个
+            // 真实候选，避免回退到最先失败的默认地球。
+            if (!isTooSmall || acceptWeak || sourceIndex >= sources.length - 1) {
               setLoaded(true);
             } else {
-              if (weakIndex === null) setWeakIndex(sourceIndex);
+              setWeakIndex(sourceIndex);
               setLoaded(false);
               setSourceIndex((index) => index + 1);
             }
@@ -111,7 +127,7 @@ export function CardIcon({ item }: { item: Bookmark }) {
           onError={() => {
             if (cachedSrc) {
               // 缓存数据失效时丢弃，回到正常的源链。
-              iconCache.delete(item.url);
+              iconCache.delete(cacheKey);
               setCachedSrc(null);
               setSourceIndex(0);
               setLoaded(false);
