@@ -43,6 +43,26 @@ const LOCAL_FONT_RULES: LocalFontRule[] = [
   },
   { match: ["霞鹜文楷", "LXGW WenKai"], candidates: ["LXGW WenKai", "霞鹜文楷"] },
   {
+    match: [
+      "霞鹜文楷等宽",
+      "霞鹜文楷等宽 GB",
+      "霞鹜文楷等宽 GB 屏幕阅读版",
+      "霞鹜文楷等宽GB屏幕阅读版",
+      "霞鹜文楷等宽 GB 屏幕阅读版 Regular",
+      "LXGW WenKai Mono",
+      "LXGW WenKai Mono GB",
+      "LXGW WenKai Mono GB Screen",
+      "LXGWWenKaiMonoGBScreen",
+    ],
+    candidates: [
+      "LXGW WenKai Mono GB Screen",
+      "LXGWWenKaiMonoGBScreen",
+      "LXGW WenKai Mono GB",
+      "LXGW WenKai Mono",
+      "霞鹜文楷等宽 GB 屏幕阅读版",
+    ],
+  },
+  {
     match: ["更纱黑体", "Sarasa Gothic SC", "Sarasa UI SC"],
     candidates: ["Sarasa Gothic SC", "Sarasa UI SC", "更纱黑体"],
   },
