@@ -11,13 +11,13 @@
 - **文件夹弹层**：点击文件夹打开当前层级；文件夹名称可点击后直接改名，失焦或回车保存；弹层外框带主题色光晕。
 - **拖动排序**：主页面和文件夹弹层里都能拖动卡片，按插入位置实时让位并写回 Chrome；合并与删除都有收拢/补位动画。
 - **拖进/拖出文件夹**：书签可拖入文件夹；在弹层里把书签或子文件夹拖到面板外停留 1.5 秒，会自动关闭弹层并将它移到当前文件夹的上一级。
-- **拖到垃圾桶删除**：拖动书签或整个文件夹到右下角垃圾桶，确认后从 Chrome 删除；文件夹会连同内容整体删除。
+- **拖到垃圾桶删除**：拖动书签或整个文件夹到右下角垃圾桶，确认后从 Chrome 删除；文件夹会连同内容整体删除。右下角可关闭删除时的二次确认。
 - **悬停建文件夹**：拖动书签停在另一个书签上 1.5 秒，两张卡片收拢后自动新建文件夹并移入。
 - **空文件夹**：空文件夹照常显示；最后一个书签移出后自动删除该文件夹，并播放收拢消失动画。
 - **性能优化**：文件夹内使用 `content-visibility` 跳过屏幕外卡片渲染；favicon 懒加载并使用 48px 解码；弹层使用暗色遮罩而非全屏模糊。
 - **更小运行时**：使用 Preact 兼容层替代 React 运行时，主脚本从约 290 KB 降到约 85 KB（gzip 约 29 KB）。
 - **置顶菜单**：Chrome 置顶与自定义置顶共享 10 个名额，自定义最多 5 个；底部可添加自定义网页。
-- **搜索**：Google / Bing / 百度 / DuckDuckGo，`/` 聚焦搜索框。
+- **搜索**：Google / Bing / 百度 / DuckDuckGo；点击右侧箭头或回车搜索，`/` 聚焦搜索框。
 - **书签查找**：实时搜索全部根目录和文件夹里的书签，结果直接显示在页面 grid 中，支持清空和 `Esc` 退出。
 - **字体切换**：footer 右下角可切换本机字体或 Google Fonts；输入无效字体时保持默认字体并提示。
 - **主题**：自动跟随系统、浅色、深色；下拉菜单带主题色光晕。
@@ -66,16 +66,23 @@ npm run build
 ```
 .
 ├─ public/
-│  ├─ manifest.json
-│  └─ icons/
+│  ├─ manifest.json              扩展清单
+│  └─ icons/                     扩展图标
 ├─ src/
-│  ├─ components/       页面组件（卡片、文件夹、置顶菜单、删除弹层等）
-│  ├─ hooks/            useChromeBookmarks / useTheme / usePins 等
-│  ├─ lib/              Chrome Bookmarks API 适配、mock、工具函数
-│  ├─ styles.css        页面样式
-│  ├─ main.tsx
-│  └─ App.tsx
-├─ dist/                构建产物（加载已解压扩展时选它）
+│  ├─ components/                页面组件（StartPage、BookmarkCard、FolderCard、PinMenu、SearchBar 等）
+│  ├─ hooks/                     useChromeBookmarks / useTheme / useClock / useOpenTransition
+│  ├─ lib/                       Chrome Bookmarks 适配、搜索、字体、存储、mock 等工具
+│  ├─ styles.css                 页面样式
+│  ├─ main.tsx                   入口
+│  └─ App.tsx                    应用根组件
+├─ docs/                         主题截图（README 引用）
+├─ preview/                      开发过程截图（不参与构建）
+├─ dist/                         构建产物（加载已解压扩展时选择它）
+├─ index.html                    Vite 页面入口
+├─ package.json                 依赖与脚本
+├─ package-lock.json
+├─ tsconfig.json
+├─ vite.config.ts                Vite + Preact 配置
 ├─ .gitignore
 └─ README.md
 ```
