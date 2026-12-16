@@ -54,6 +54,15 @@ export function SearchIcon({ className, size = 18 }: { className?: string; size?
   );
 }
 
+export function ArrowRightIcon({ className, size = 16 }: { className?: string; size?: number }) {
+  return (
+    <Svg className={className} size={size} strokeWidth={2}>
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
+    </Svg>
+  );
+}
+
 export function ThemeAutoIcon({ className }: { className?: string }) {
   return (
     <Svg className={className} size={16} strokeWidth={1.8}>
@@ -140,4 +149,3 @@ export function TrashIcon({ className, size = 64 }: { className?: string; size?:
     </Svg>
   );
 }
-

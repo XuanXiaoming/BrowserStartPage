@@ -29,6 +29,7 @@ import {
   loadCustomPins,
   loadDeleteConfirm,
   loadEdits,
+  loadFont,
   loadOrder,
   loadPinned,
   readStore,
@@ -36,10 +37,18 @@ import {
   STORE_DEFAULT,
   STORE_DELETE_CONFIRM,
   STORE_EDITS,
+  STORE_FONT,
   STORE_ORDER,
   STORE_PINS,
   writeStore,
 } from "@/lib/storage";
+import {
+  DEFAULT_FONT_LABEL,
+  applyFontFamily,
+  clearFontLinks,
+  normalizeFontName,
+  resolveFont,
+} from "@/lib/fonts";
 import { normalizeUrl } from "@/lib/utils";
 import { useChromeBookmarks } from "@/hooks/useChromeBookmarks";
 import { BookmarkSection } from "./BookmarkSection";
@@ -75,15 +84,50 @@ export function StartPage() {
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [confirmDeleteEnabled, setConfirmDeleteEnabled] = useState(true);
+  const [fontName, setFontName] = useState<string | null>(null);
+  const [fontDraft, setFontDraft] = useState(DEFAULT_FONT_LABEL);
+  const [fontBusy, setFontBusy] = useState(false);
+  const [fontInvalid, setFontInvalid] = useState(false);
   const [removingFolderId, setRemovingFolderId] = useState<string | null>(null);
   const [toastText, setToastText] = useState("");
   const [toastVisible, setToastVisible] = useState(false);
   const toastTimer = useRef<number | null>(null);
+  const fontRequest = useRef(0);
+  const fontInvalidTimer = useRef<number | null>(null);
+  const fontCancel = useRef(false);
   const pendingMove = useRef<{ dragId: string; targetId: string; before: boolean } | null>(null);
   const deleteRequestRef = useRef(false);
 
   useEffect(() => {
     setConfirmDeleteEnabled(loadDeleteConfirm());
+  }, []);
+
+  // 上次使用的字体在页面打开时恢复；本机不可用时会再尝试 Google Fonts。
+  useEffect(() => {
+    const saved = loadFont();
+    if (!saved) return;
+    const request = ++fontRequest.current;
+    setFontName(saved);
+    setFontDraft(saved);
+    void resolveFont(saved).then((resolved) => {
+      if (request !== fontRequest.current) return;
+      if (resolved) {
+        if (resolved.source === "local") clearFontLinks();
+        applyFontFamily(resolved.family);
+        setFontName(resolved.family);
+        setFontDraft(resolved.family);
+        if (resolved.family !== saved) writeStore(STORE_FONT, resolved.family);
+        return;
+      }
+      applyFontFamily(null);
+      clearFontLinks();
+      setFontName(null);
+      setFontDraft(DEFAULT_FONT_LABEL);
+      writeStore(STORE_FONT, "");
+    });
+    return () => {
+      fontRequest.current += 1;
+    };
   }, []);
 
   const bookmarks = useMemo(
@@ -171,8 +215,65 @@ export function StartPage() {
   useEffect(() => {
     return () => {
       if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+      if (fontInvalidTimer.current !== null) window.clearTimeout(fontInvalidTimer.current);
     };
   }, []);
+
+  const markFontInvalid = () => {
+    setFontInvalid(true);
+    if (fontInvalidTimer.current !== null) window.clearTimeout(fontInvalidTimer.current);
+    fontInvalidTimer.current = window.setTimeout(() => {
+      fontInvalidTimer.current = null;
+      setFontInvalid(false);
+    }, 1400);
+  };
+
+  const resetFont = () => {
+    fontRequest.current += 1;
+    applyFontFamily(null);
+    clearFontLinks();
+    setFontName(null);
+    setFontDraft(DEFAULT_FONT_LABEL);
+    writeStore(STORE_FONT, "");
+  };
+
+  const commitFont = async () => {
+    if (fontBusy) return;
+    const raw = fontDraft.trim();
+    if (!raw || raw === DEFAULT_FONT_LABEL) {
+      resetFont();
+      setFontInvalid(false);
+      return;
+    }
+    const name = normalizeFontName(raw);
+    if (!name) {
+      resetFont();
+      markFontInvalid();
+      return;
+    }
+    if (name === fontName) {
+      setFontDraft(name);
+      setFontInvalid(false);
+      return;
+    }
+
+    const request = ++fontRequest.current;
+    setFontBusy(true);
+    const resolved = await resolveFont(name);
+    if (request !== fontRequest.current) return;
+    setFontBusy(false);
+    if (!resolved) {
+      resetFont();
+      markFontInvalid();
+      return;
+    }
+    if (resolved.source === "local") clearFontLinks();
+    applyFontFamily(resolved.family);
+    setFontName(resolved.family);
+    setFontDraft(resolved.family);
+    setFontInvalid(false);
+    writeStore(STORE_FONT, resolved.family);
+  };
 
   const showToast = useCallback((message: string) => {
     setToastText(message);
@@ -626,22 +727,62 @@ export function StartPage() {
               " · 正在读取…"
             )}
           </span>
-          <label className="footer-confirm" title="删除书签或文件夹前先弹出确认">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={confirmDeleteEnabled}
-              onChange={(event) => {
-                const next = event.target.checked;
-                setConfirmDeleteEnabled(next);
-                writeStore(STORE_DELETE_CONFIRM, next ? "1" : "0");
-              }}
-            />
-            <span className="footer-confirm-track" aria-hidden="true">
-              <span />
-            </span>
-            <span>删除确认</span>
-          </label>
+          <div className="footer-tools">
+            <label
+              className="font-switch"
+              title="输入本机字体或 Google Fonts 字体名，例如 微软雅黑、霞鹜新晰黑、Noto Sans SC；回车或移出焦点后应用"
+            >
+              <input
+                className={fontInvalid ? "font-switch-input is-invalid" : "font-switch-input"}
+                value={fontDraft}
+                aria-label="网页字体"
+                aria-busy={fontBusy}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={60}
+                onChange={(event) => {
+                  setFontDraft(event.target.value);
+                  if (fontInvalid) setFontInvalid(false);
+                }}
+                onFocus={(event) => event.currentTarget.select()}
+                onBlur={() => {
+                  if (fontCancel.current) {
+                    fontCancel.current = false;
+                    return;
+                  }
+                  void commitFont();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    fontCancel.current = true;
+                    setFontDraft(fontName ?? DEFAULT_FONT_LABEL);
+                    setFontInvalid(false);
+                    event.currentTarget.blur();
+                  }
+                }}
+              />
+            </label>
+            <label className="footer-confirm" title="删除书签或文件夹前先弹出确认">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={confirmDeleteEnabled}
+                onChange={(event) => {
+                  const next = event.target.checked;
+                  setConfirmDeleteEnabled(next);
+                  writeStore(STORE_DELETE_CONFIRM, next ? "1" : "0");
+                }}
+              />
+              <span className="footer-confirm-track" aria-hidden="true">
+                <span />
+              </span>
+              <span>删除确认</span>
+            </label>
+          </div>
         </footer>
       </div>
       <DeleteDropZone

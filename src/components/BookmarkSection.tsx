@@ -1,13 +1,18 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { createPortal } from "react-dom";
-import type { Bookmark } from "@/lib/bookmarks";
+import {
+  buildBookmarkSearchIndex,
+  searchBookmarks,
+  type Bookmark,
+} from "@/lib/bookmarks";
 import type { BookmarksFolder, BookmarksGroup } from "@/lib/api";
 import { classNames } from "@/lib/utils";
 import { BookmarkCard } from "./BookmarkCard";
 import { DefaultPicker, type CategoryOption } from "./DefaultPicker";
 import { FolderCard } from "./FolderCard";
+import { SearchIcon, XIcon } from "./icons";
 
 interface BookmarkSectionProps {
   bookmarks: Bookmark[];
@@ -87,6 +92,8 @@ export function BookmarkSection({
   const [settling, setSettling] = useState(false);
   const [panelDragOut, setPanelDragOut] = useState(false);
   const [dragOutPreview, setDragOutPreview] = useState<Bookmark | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const mergingRef = useRef(false);
   const settleTimer = useRef<number | null>(null);
   const bornTimer = useRef<number | null>(null);
@@ -194,6 +201,13 @@ export function BookmarkSection({
   const rootFolders = folders.filter(
     (folder) => folder.root === activeRoot && !folder.parentId,
   );
+  const searchIndex = useMemo(() => buildBookmarkSearchIndex(bookmarks), [bookmarks]);
+  const searchTerm = searchQuery.trim();
+  const searchActive = searchTerm.length > 0;
+  const { results: searchResults, total: searchTotal } = useMemo(
+    () => searchBookmarks(searchIndex, searchTerm),
+    [searchIndex, searchTerm],
+  );
   const directBookmarks = bookmarks
     .filter(
       (item) =>
@@ -203,7 +217,9 @@ export function BookmarkSection({
     .map((item) =>
       dragOutPreview !== null && item.id === dragOutPreview.id ? dragOutPreview : item,
     );
-  const visibleCount = rootFolders.length + directBookmarks.length;
+  const visibleCount = searchActive
+    ? searchResults.length
+    : rootFolders.length + directBookmarks.length;
   const initialLoading = loading && bookmarks.length === 0;
   const blockingError = Boolean(error) && bookmarks.length === 0;
 
@@ -368,6 +384,7 @@ export function BookmarkSection({
 
   const selectCategory = (id: string) => {
     setOpenFolderId(null);
+    setSearchQuery("");
     if (id === current.id) return;
     onCategoryChange(id);
   };
@@ -748,9 +765,42 @@ export function BookmarkSection({
             options={options}
             onSelect={(id) => {
               setOpenFolderId(null);
+              setSearchQuery("");
               onDefaultChange(id);
             }}
           />
+          <div className="bookmark-search">
+            <SearchIcon size={14} />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={searchQuery}
+              placeholder="查找书签"
+              aria-label="查找书签"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && searchQuery) {
+                  event.preventDefault();
+                  setSearchQuery("");
+                }
+              }}
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                className="bookmark-search-clear"
+                aria-label="清空查找"
+                onClick={() => {
+                  setSearchQuery("");
+                  window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                }}
+              >
+                <XIcon />
+              </button>
+            ) : null}
+          </div>
         </div>
         <div
           className="filters"
@@ -792,61 +842,91 @@ export function BookmarkSection({
         </div>
       ) : (
         <>
+          {searchActive && visibleCount > 0 ? (
+            <div className="search-summary" role="status" aria-live="polite">
+              找到 <b>{searchTotal}</b> 个书签
+              {searchTotal > searchResults.length ? ` · 显示前 ${searchResults.length} 个` : ""}
+            </div>
+          ) : null}
           <div
             className="grid"
             id="grid"
             role="region"
             tabIndex={0}
-            aria-label={`${current.name}的下一级书签和文件夹`}
+            aria-label={
+              searchActive
+                ? `书签查找结果，共 ${searchTotal} 个`
+                : `${current.name}的下一级书签和文件夹`
+            }
             aria-busy={loading ? "true" : "false"}
             data-dragging={dragId || folderCardDragId ? "true" : undefined}
             data-settling={settling ? "true" : undefined}
             hidden={visibleCount === 0}
             style={{ paddingTop: 20, paddingBottom: 26 }}
           >
-            {rootFolders.map((folder) => (
-              <FolderCard
-                key={folder.id}
-                folder={folder}
-                onOpen={setOpenFolderId}
-                isDragging={folderCardDragId === folder.id}
-                isDropTarget={folderHoverId === folder.id}
-                isRemoving={removingFolderId === folder.id}
-                isBorn={bornFolderId === folder.id || bornFolderId === folder.chromeId}
-                bornOffset={bornOffset}
-                onFolderDragStart={handleFolderCardDragStart}
-                onFolderDragEnd={handleFolderCardDragEnd}
-                onDropBookmark={handleDropOnFolder}
-                onBookmarkDragOver={(target) => {
-                  if (dragId) setFolderHoverId(target.id);
-                }}
-                onBookmarkDragLeave={(target) => {
-                  setFolderHoverId((current) => (current === target.id ? null : current));
-                }}
-              />
-            ))}
-            {directBookmarks.map((item, index) => (
-              <BookmarkCard
-                key={item.id}
-                item={item}
-                index={rootFolders.length + index}
-                isPinned={pinned.has(item.id)}
-                onTogglePin={onTogglePin}
-                onSave={onSave}
-                onDragStart={handleDragStart}
-                onDragOver={handleDragOver}
-                onDragLeave={handleDragLeave}
-                onDragEnd={handleDragEnd}
-                draggable={dragOutPreview?.id !== item.id}
-                isDragging={dragId === item.id}
-                isMerging={mergingIds.includes(item.id)}
-                mergeOffset={mergeOffsets[item.id]}
-                dropSide={dropTarget?.id === item.id ? dropTarget.side : null}
-              />
-            ))}
+            {searchActive ? (
+              searchResults.map((item, index) => (
+                <BookmarkCard
+                  key={item.id}
+                  item={item}
+                  index={index}
+                  isPinned={pinned.has(item.id)}
+                  onTogglePin={onTogglePin}
+                  onSave={onSave}
+                  draggable={false}
+                />
+              ))
+            ) : (
+              <>
+                {rootFolders.map((folder) => (
+                  <FolderCard
+                    key={folder.id}
+                    folder={folder}
+                    onOpen={setOpenFolderId}
+                    isDragging={folderCardDragId === folder.id}
+                    isDropTarget={folderHoverId === folder.id}
+                    isRemoving={removingFolderId === folder.id}
+                    isBorn={bornFolderId === folder.id || bornFolderId === folder.chromeId}
+                    bornOffset={bornOffset}
+                    onFolderDragStart={handleFolderCardDragStart}
+                    onFolderDragEnd={handleFolderCardDragEnd}
+                    onDropBookmark={handleDropOnFolder}
+                    onBookmarkDragOver={(target) => {
+                      if (dragId) setFolderHoverId(target.id);
+                    }}
+                    onBookmarkDragLeave={(target) => {
+                      setFolderHoverId((current) => (current === target.id ? null : current));
+                    }}
+                  />
+                ))}
+                {directBookmarks.map((item, index) => (
+                  <BookmarkCard
+                    key={item.id}
+                    item={item}
+                    index={rootFolders.length + index}
+                    isPinned={pinned.has(item.id)}
+                    onTogglePin={onTogglePin}
+                    onSave={onSave}
+                    onDragStart={handleDragStart}
+                    onDragOver={handleDragOver}
+                    onDragLeave={handleDragLeave}
+                    onDragEnd={handleDragEnd}
+                    draggable={dragOutPreview?.id !== item.id}
+                    isDragging={dragId === item.id}
+                    isMerging={mergingIds.includes(item.id)}
+                    mergeOffset={mergeOffsets[item.id]}
+                    dropSide={dropTarget?.id === item.id ? dropTarget.side : null}
+                  />
+                ))}
+              </>
+            )}
           </div>
           <p className="empty" id="empty" hidden={initialLoading || blockingError || visibleCount !== 0}>
-            {loading ? "正在同步 Chrome 书签…" : "这个目录下还没有书签。"}
+            {searchActive
+              ? `没有找到匹配「${searchTerm}」的书签。`
+              : loading
+                ? "正在同步 Chrome 书签…"
+                : "这个目录下还没有书签。"}
           </p>
         </>
       )}

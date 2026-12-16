@@ -5,7 +5,7 @@ import { ENGINE_IDS, ENGINES, isEngineId, type EngineId } from "@/lib/engines";
 import { readStore, STORE_ENGINE, writeStore } from "@/lib/storage";
 import { classNames } from "@/lib/utils";
 import { useOpenTransition } from "@/hooks/useOpenTransition";
-import { ChevronDown, EngineCheck, SearchIcon } from "./icons";
+import { ArrowRightIcon, ChevronDown, EngineCheck, SearchIcon } from "./icons";
 
 export function SearchBar() {
   const [engine, setEngine] = useState<EngineId>("google");
@@ -202,9 +202,14 @@ export function SearchBar() {
         enterKeyHint="search"
       />
 
-      <kbd className="key-hint" aria-hidden="true">
-        /
-      </kbd>
+      <button
+        type="submit"
+        className="search-submit"
+        aria-label="搜索"
+        title="搜索（/ 或 Ctrl+K 聚焦）"
+      >
+        <ArrowRightIcon size={16} />
+      </button>
     </form>
   );
 }

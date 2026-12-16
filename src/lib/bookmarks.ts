@@ -23,6 +23,15 @@ export interface BookmarkEdit {
   url: string;
 }
 
+export interface BookmarkSearchEntry {
+  item: Bookmark;
+  /** 预先折叠好的 name + host + url，输入时只做 includes，不重复拼接。 */
+  text: string;
+  name: string;
+  host: string;
+  order: number;
+}
+
 /** 分类 ID 直接来自服务端：bar / other / synced，显示名由服务端提供。 */
 export const MAX_PINNED = 10;
 /** 自定义置顶是附加项，不占用 Chrome 书签的 10 个置顶名额。 */
@@ -125,4 +134,41 @@ export function applyEdits(bookmarks: Bookmark[], edits: Record<string, Bookmark
     }
     return next;
   });
+}
+
+/** 书签查找索引：每次书签/编辑变化时重建一次，打字时只扫描这个数组。 */
+export function buildBookmarkSearchIndex(bookmarks: Bookmark[]): BookmarkSearchEntry[] {
+  return bookmarks.map((item, order) => ({
+    item,
+    name: item.name.normalize("NFKC").toLowerCase(),
+    host: item.host.normalize("NFKC").toLowerCase(),
+    text: `${item.name}\n${item.host}\n${item.url}`.normalize("NFKC").toLowerCase(),
+    order,
+  }));
+}
+
+/** 多关键词全部命中；名称前缀 > 名称包含 > 域名包含，再按原始顺序稳定排序。 */
+export function searchBookmarks(
+  index: BookmarkSearchEntry[],
+  query: string,
+  limit = 200,
+): { results: Bookmark[]; total: number } {
+  const normalized = query.normalize("NFKC").trim().toLowerCase();
+  if (!normalized) return { results: [], total: 0 };
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  const matches: Array<{ entry: BookmarkSearchEntry; score: number }> = [];
+  for (const entry of index) {
+    if (!tokens.every((token) => entry.text.includes(token))) continue;
+    let score = 0;
+    if (entry.name.startsWith(normalized)) score -= 1000;
+    else if (entry.name.includes(normalized)) score -= 500;
+    if (entry.host.startsWith(normalized)) score -= 200;
+    else if (entry.host.includes(normalized)) score -= 100;
+    matches.push({ entry, score: score + entry.order });
+  }
+  matches.sort((a, b) => a.score - b.score);
+  return {
+    results: matches.slice(0, limit).map((match) => match.entry.item),
+    total: matches.length,
+  };
 }

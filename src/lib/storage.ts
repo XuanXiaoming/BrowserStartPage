@@ -9,6 +9,7 @@ export const STORE_DEFAULT = "od-start-default-cat";
 export const STORE_ORDER = "od-start-order";
 export const STORE_CUSTOM = "od-start-custom-pins";
 export const STORE_DELETE_CONFIRM = "od-start-delete-confirm";
+export const STORE_FONT = "od-start-font";
 
 export function readStore(key: string): string | null {
   try {
@@ -145,4 +146,10 @@ export function saveCustomPins(pins: Bookmark[]): void {
 /** 删除前的二次确认默认开启；只有用户明确关闭时才写 "0"。 */
 export function loadDeleteConfirm(): boolean {
   return readStore(STORE_DELETE_CONFIRM) !== "0";
+}
+
+/** 留空的字体名表示使用页面默认字体。 */
+export function loadFont(): string {
+  const value = readStore(STORE_FONT)?.trim() ?? "";
+  return value.length <= 60 ? value : "";
 }
