@@ -310,13 +310,15 @@ export function applyFontFamily(fontName: string | null): void {
   if (!fontName) {
     root.style.removeProperty("--font");
     root.style.removeProperty("--mono-font");
+    root.classList.remove("od-font-custom");
     return;
   }
-  root.style.setProperty("--font", `"${fontName}", ${FALLBACK_FONT_STACK}`);
-  root.style.setProperty(
-    "--mono-font",
-    `"${fontName}", "Cascadia Code", ui-monospace, Consolas, monospace`,
-  );
+  const stack = `"${fontName}", ${FALLBACK_FONT_STACK}`;
+  root.style.setProperty("--font", stack);
+  root.style.setProperty("--mono-font", stack);
+  // styles.css 里的 od-font-custom 会把字体强制应用到页面里的每一个元素，
+  // 避免卡片、搜索工具名、按钮或输入框沿用各自声明的旧字体。
+  root.classList.add("od-font-custom");
 }
 
 export function clearFontLinks(): void {

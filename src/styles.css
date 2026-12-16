@@ -122,6 +122,13 @@
         linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
       background-size: 48px 48px;
     }
+    html.od-font-custom,
+    html.od-font-custom body,
+    html.od-font-custom body *,
+    html.od-font-custom body *::before,
+    html.od-font-custom body *::after {
+      font-family: var(--font) !important;
+    }
     button, input { font: inherit; color: inherit; }
     button { -webkit-tap-highlight-color: transparent; }
     a { color: inherit; }
@@ -1738,7 +1745,7 @@
       background: var(--surface);
       box-shadow: 0 0 0 3px var(--accent-soft);
       color: var(--ink);
-      font-family: var(--body-font);
+      font-family: var(--font);
       font-size: 17px;
       font-weight: 600;
       line-height: 1.4;

@@ -94,6 +94,7 @@ export function StartPage() {
   const toastTimer = useRef<number | null>(null);
   const fontRequest = useRef(0);
   const fontInvalidTimer = useRef<number | null>(null);
+  const fontPreviewTimer = useRef<number | null>(null);
   const fontCancel = useRef(false);
   const pendingMove = useRef<{ dragId: string; targetId: string; before: boolean } | null>(null);
   const deleteRequestRef = useRef(false);
@@ -229,7 +230,12 @@ export function StartPage() {
   };
 
   const resetFont = () => {
+    if (fontPreviewTimer.current !== null) {
+      window.clearTimeout(fontPreviewTimer.current);
+      fontPreviewTimer.current = null;
+    }
     fontRequest.current += 1;
+    setFontBusy(false);
     applyFontFamily(null);
     clearFontLinks();
     setFontName(null);
@@ -237,8 +243,36 @@ export function StartPage() {
     writeStore(STORE_FONT, "");
   };
 
+  // 输入到可用的本机/网络字体后自动预览并保存，不需要用户再额外点一次应用。
+  const scheduleFontPreview = (raw: string) => {
+    if (fontPreviewTimer.current !== null) {
+      window.clearTimeout(fontPreviewTimer.current);
+      fontPreviewTimer.current = null;
+    }
+    const name = normalizeFontName(raw);
+    if (!name) return;
+    fontPreviewTimer.current = window.setTimeout(() => {
+      fontPreviewTimer.current = null;
+      const request = ++fontRequest.current;
+      setFontBusy(true);
+      void resolveFont(name).then((resolved) => {
+        if (request !== fontRequest.current) return;
+        setFontBusy(false);
+        if (!resolved) return;
+        if (resolved.source === "local") clearFontLinks();
+        applyFontFamily(resolved.family);
+        setFontName(resolved.family);
+        setFontInvalid(false);
+        writeStore(STORE_FONT, resolved.family);
+      });
+    }, 420);
+  };
+
   const commitFont = async () => {
-    if (fontBusy) return;
+    if (fontPreviewTimer.current !== null) {
+      window.clearTimeout(fontPreviewTimer.current);
+      fontPreviewTimer.current = null;
+    }
     const raw = fontDraft.trim();
     if (!raw || raw === DEFAULT_FONT_LABEL) {
       resetFont();
@@ -741,8 +775,10 @@ export function StartPage() {
                 spellCheck={false}
                 maxLength={60}
                 onChange={(event) => {
-                  setFontDraft(event.target.value);
+                  const next = event.target.value;
+                  setFontDraft(next);
                   if (fontInvalid) setFontInvalid(false);
+                  scheduleFontPreview(next);
                 }}
                 onFocus={(event) => event.currentTarget.select()}
                 onBlur={() => {
@@ -758,7 +794,13 @@ export function StartPage() {
                     event.currentTarget.blur();
                   } else if (event.key === "Escape") {
                     event.preventDefault();
+                    if (fontPreviewTimer.current !== null) {
+                      window.clearTimeout(fontPreviewTimer.current);
+                      fontPreviewTimer.current = null;
+                    }
                     fontCancel.current = true;
+                    fontRequest.current += 1;
+                    setFontBusy(false);
                     setFontDraft(fontName ?? DEFAULT_FONT_LABEL);
                     setFontInvalid(false);
                     event.currentTarget.blur();
