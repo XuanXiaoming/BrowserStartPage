@@ -17,6 +17,13 @@ interface LocalFontRule {
   candidates: string[];
 }
 
+interface InstalledFontName {
+  displayName: string;
+  fontId: string;
+}
+
+let installedFontsCache: Promise<InstalledFontName[]> | null = null;
+
 /**
  * 中文名通常只是系统字体的别名，真正用于 CSS 的 family 名往往不同。
  * candidates 按优先级排列，全部会通过 FontFace local() 真实探测。
@@ -109,8 +116,75 @@ function normalizeKey(value: string): string {
     .toLowerCase();
 }
 
+function compactKey(value: string): string {
+  return normalizeKey(value).replace(/\s+/g, "");
+}
+
+function withoutStyleSuffix(value: string): string {
+  return value.replace(
+    /\s+(?:thin|extralight|light|regular|book|medium|semibold|bold|extrabold|black|heavy|italic|oblique)(?:\s+(?:italic|oblique))?$/i,
+    "",
+  );
+}
+
 function cleanName(value: string): string {
   return value.trim().replace(/\s+/g, " ");
+}
+
+/**
+ * chrome.fontSettings 会列出当前系统全部已安装字体，fontId 正是浏览器可用的
+ * CSS family 名，displayName 则是系统里看到的中文/本地化名称。
+ * 每次页面加载重新读取，因此新安装字体后刷新页面即可识别。
+ */
+function getInstalledFonts(): Promise<InstalledFontName[]> {
+  if (installedFontsCache) return installedFontsCache;
+  const settings = typeof chrome !== "undefined" ? chrome.fontSettings : undefined;
+  if (!settings?.getFontList) {
+    installedFontsCache = Promise.resolve([]);
+    return installedFontsCache;
+  }
+
+  installedFontsCache = new Promise<InstalledFontName[]>((resolve) => {
+    let settled = false;
+    const finish = (fonts: InstalledFontName[] | undefined) => {
+      if (settled) return;
+      settled = true;
+      globalThis.clearTimeout(timer);
+      resolve(Array.isArray(fonts) ? fonts : []);
+    };
+    const timer = globalThis.setTimeout(() => finish([]), 1500);
+    try {
+      settings.getFontList((fonts) => finish(fonts));
+    } catch {
+      finish([]);
+    }
+  });
+  return installedFontsCache;
+}
+
+async function matchInstalledFont(name: string): Promise<string | null> {
+  const fonts = await getInstalledFonts();
+  if (!fonts.length) return null;
+
+  const normalizedName = normalizeKey(name);
+  const compactName = compactKey(name);
+  const baseNormalizedName = normalizeKey(withoutStyleSuffix(name));
+  const baseCompactName = compactKey(withoutStyleSuffix(name));
+  const exact = fonts.find((font) => {
+    const idKey = normalizeKey(font.fontId);
+    const displayKey = normalizeKey(font.displayName);
+    return (
+      idKey === normalizedName ||
+      displayKey === normalizedName ||
+      compactKey(font.fontId) === compactName ||
+      compactKey(font.displayName) === compactName ||
+      compactKey(withoutStyleSuffix(font.fontId)) === baseCompactName ||
+      compactKey(withoutStyleSuffix(font.displayName)) === baseCompactName ||
+      normalizeKey(withoutStyleSuffix(font.fontId)) === baseNormalizedName ||
+      normalizeKey(withoutStyleSuffix(font.displayName)) === baseNormalizedName
+    );
+  });
+  return exact?.fontId ?? null;
 }
 
 export function normalizeFontName(value: string): string | null {
@@ -138,6 +212,9 @@ function probeLocalFont(family: string): Promise<boolean> {
 }
 
 async function resolveLocalFont(name: string): Promise<string | null> {
+  const installed = await matchInstalledFont(name);
+  if (installed) return installed;
+
   const key = normalizeKey(name);
   const rule = LOCAL_FONT_RULES.find((entry) =>
     entry.match.some((alias) => normalizeKey(alias) === key),
@@ -232,9 +309,14 @@ export function applyFontFamily(fontName: string | null): void {
   const root = document.documentElement;
   if (!fontName) {
     root.style.removeProperty("--font");
+    root.style.removeProperty("--mono-font");
     return;
   }
   root.style.setProperty("--font", `"${fontName}", ${FALLBACK_FONT_STACK}`);
+  root.style.setProperty(
+    "--mono-font",
+    `"${fontName}", "Cascadia Code", ui-monospace, Consolas, monospace`,
+  );
 }
 
 export function clearFontLinks(): void {
