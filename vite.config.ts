@@ -1,10 +1,10 @@
 import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
+import preact from "@preact/preset-vite";
 import { fileURLToPath, URL } from "node:url";
 
 export default defineConfig({
   base: "./",
-  plugins: [react()],
+  plugins: [preact()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
